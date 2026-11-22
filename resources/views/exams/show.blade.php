@@ -23,8 +23,13 @@
                 <a href="{{ route('exams.marks.edit', $exam) }}" class="btn btn-solid-indigo">Enter / Edit Marks</a>
                 <a href="{{ route('exams.results', $exam) }}" class="btn btn-outline-violet">Merit List</a>
                 <a href="{{ route('exams.results.csv', $exam) }}" class="btn btn-outline-emerald">Export CSV</a>
+                <a href="{{ route('assessment.exam-settings', $exam) }}" class="btn btn-outline-indigo">Assessment Settings</a>
 
                 @if($exam->isPublished())
+                    <form method="POST" action="{{ route('assessment.exams.archive', $exam) }}">
+                        @csrf
+                        <button type="submit" class="btn btn-outline-gray" onclick="return confirm('Archive this exam?')">Archive</button>
+                    </form>
                     <form method="POST" action="{{ route('exams.revert', $exam) }}">
                         @csrf
                         <button type="submit" class="btn btn-outline-amber">Revert to Draft</button>

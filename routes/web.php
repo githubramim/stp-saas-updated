@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AdmissionController;
+use App\Http\Controllers\AssessmentAttemptController;
+use App\Http\Controllers\AssessmentController;
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\BatchController;
 use App\Http\Controllers\BranchController;
@@ -72,6 +74,17 @@ Route::post('/portal', [StudentPortalController::class, 'show'])->name('portal.s
 Route::post('/portal/verify', [StudentPortalController::class, 'verify'])->name('portal.verify');
 Route::get('/portal/material/{studyMaterial}/download', [StudentPortalController::class, 'downloadMaterial'])->name('portal.material.download');
 Route::post('/portal/evaluation/store', [StudentPortalController::class, 'submitEvaluation'])->name('portal.evaluation.store');
+
+// Student online assessments (BRD module #13). Student identity comes from the
+// verified portal session; no staff branch scope is applied to these routes.
+Route::get('/portal/exams', [AssessmentAttemptController::class, 'index'])->name('portal.exams.index');
+Route::get('/portal/exams/answers/{answer}/file', [AssessmentAttemptController::class, 'answerFile'])->name('portal.exams.answer.file');
+Route::get('/portal/exams/{exam}/instructions', [AssessmentAttemptController::class, 'instructions'])->name('portal.exams.instructions');
+Route::post('/portal/exams/{exam}/start', [AssessmentAttemptController::class, 'start'])->name('portal.exams.start');
+Route::get('/portal/exams/attempts/{attempt}', [AssessmentAttemptController::class, 'take'])->name('portal.exams.take');
+Route::post('/portal/exams/attempts/{attempt}/answers/{question}', [AssessmentAttemptController::class, 'saveAnswer'])->name('portal.exams.answer');
+Route::post('/portal/exams/attempts/{attempt}/submit', [AssessmentAttemptController::class, 'submit'])->name('portal.exams.submit');
+Route::get('/portal/exams/attempts/{attempt}/result', [AssessmentAttemptController::class, 'result'])->name('portal.exams.result');
 
 // Public QR self-attendance landing page (BRD module #10)
 Route::get('/attendance/scan/{token}', [AttendanceController::class, 'scanForm'])->name('attendance.scan');
@@ -334,6 +347,38 @@ Route::middleware('auth')->group(function () {
     Route::get('/exams/{exam}/results.csv', [ExamResultController::class, 'resultsCsv'])->name('exams.results.csv');
     Route::get('/exams/{exam}/report-card/{student}', [ExamResultController::class, 'reportCard'])->name('exams.report-card');
     Route::resource('exams', ExamController::class)->except(['create']);
+
+    // Assessment Management (BRD module #13)
+    Route::prefix('assessment')->name('assessment.')->group(function () {
+        Route::get('/', [AssessmentController::class, 'dashboard'])->name('dashboard');
+
+        Route::get('/exam-settings/{exam}', [AssessmentController::class, 'examSettings'])->name('exam-settings');
+        Route::put('/exam-settings/{exam}', [AssessmentController::class, 'updateExamSettings'])->name('exam-settings.update');
+        Route::post('/exam-settings/{exam}/questions', [AssessmentController::class, 'attachBankQuestions'])->name('questions.attach');
+        Route::delete('/exam-settings/{exam}/questions/{question}', [AssessmentController::class, 'detachQuestion'])->name('questions.detach');
+        Route::post('/exams/{exam}/archive', [AssessmentController::class, 'archive'])->name('exams.archive');
+        Route::post('/exams/{exam}/results/publish', [AssessmentController::class, 'publishResults'])->name('results.publish');
+
+        Route::get('/question-bank/export', [AssessmentController::class, 'exportBankQuestions'])->name('question-bank.export');
+        Route::get('/question-bank/template', [AssessmentController::class, 'bankTemplate'])->name('question-bank.template');
+        Route::post('/question-bank/import', [AssessmentController::class, 'importBankQuestions'])->name('question-bank.import');
+        Route::get('/question-bank', [AssessmentController::class, 'questionBank'])->name('question-bank.index');
+        Route::post('/question-bank', [AssessmentController::class, 'storeBankQuestion'])->name('question-bank.store');
+        Route::put('/question-bank/{question}', [AssessmentController::class, 'updateBankQuestion'])->name('question-bank.update');
+        Route::delete('/question-bank/{question}', [AssessmentController::class, 'destroyBankQuestion'])->name('question-bank.destroy');
+
+        Route::get('/evaluations', [AssessmentController::class, 'evaluations'])->name('evaluations.index');
+        Route::get('/evaluations/{attempt}', [AssessmentController::class, 'evaluationShow'])->name('evaluations.show');
+        Route::post('/evaluations/{attempt}/answers/{answer}', [AssessmentController::class, 'saveManualGrade'])->name('evaluations.manual');
+        Route::post('/evaluations/{attempt}/criteria/{criterion}', [AssessmentController::class, 'saveCriterionGrade'])->name('evaluations.criterion');
+
+        Route::get('/results', [AssessmentController::class, 'results'])->name('results');
+        Route::get('/results/{exam}/csv', [AssessmentController::class, 'resultsCsv'])->name('results.csv');
+        Route::get('/results/attempts/{attempt}', [AssessmentController::class, 'resultAttempt'])->name('results.attempt');
+
+        Route::get('/answers/{answer}/file', [AssessmentController::class, 'answerFile'])->name('answer.file');
+        Route::get('/answers/{answer}/download', [AssessmentController::class, 'answerDownload'])->name('answer.download');
+    });
 
     // Class routine (BRD module #11)
     Route::get('/schedules/print', [ScheduleController::class, 'print'])->name('schedules.print');

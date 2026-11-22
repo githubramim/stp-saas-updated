@@ -108,6 +108,7 @@
                                                 <a href="{{ route('exams.show', $exam) }}" class="btn-outline-indigo">{{ __('View') }}</a>
                                                 <a href="{{ route('exams.marks.edit', $exam) }}" class="btn-outline-amber">{{ __('Marks') }}</a>
                                                 <a href="{{ route('exams.results', $exam) }}" class="btn-outline-violet">{{ __('Results') }}</a>
+                                                <a href="{{ route('assessment.exam-settings', $exam) }}" class="btn-outline-indigo">{{ __('Settings') }}</a>
                                             </div>
                                         </td>
                                     </tr>

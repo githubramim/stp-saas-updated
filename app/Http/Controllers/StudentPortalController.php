@@ -47,9 +47,17 @@ class StudentPortalController extends Controller
                 ->withErrors(['reference_no' => 'No student found with that registration number and date of birth.']);
         }
 
-        $results = ExamResult::with(['exam' => ['batch', 'course']])
+        session([
+            'portal_student_id' => $student->id,
+            'portal_institute_id' => $student->institute_id,
+        ]);
+
+        $results = ExamResult::withoutGlobalScope('branch')
+            ->with(['exam' => fn ($q) => $q->withoutGlobalScope('branch')->with(['batch', 'course'])])
             ->where('student_id', $student->id)
-            ->whereHas('exam', fn ($q) => $q->where('status', Exam::STATUS_PUBLISHED))
+            ->whereHas('exam', fn ($q) => $q->withoutGlobalScope('branch')->whereIn('status', [
+                Exam::STATUS_PUBLISHED, Exam::STATUS_ONGOING, Exam::STATUS_COMPLETED,
+            ]))
             ->get()
             ->sortByDesc(fn (ExamResult $r) => $r->exam?->exam_date)
             ->values();
@@ -59,8 +67,11 @@ class StudentPortalController extends Controller
             'results' => $results,
             'attendance' => $student->attendanceSummary(),
             'cgpa' => ExamResult::cgpaFor($student->id, $student->institute_id),
-            'unpublishedCount' => ExamResult::where('student_id', $student->id)
-                ->whereHas('exam', fn ($q) => $q->where('status', '!=', Exam::STATUS_PUBLISHED))
+            'unpublishedCount' => ExamResult::withoutGlobalScope('branch')
+                ->where('student_id', $student->id)
+                ->whereHas('exam', fn ($q) => $q->withoutGlobalScope('branch')->whereNotIn('status', [
+                    Exam::STATUS_PUBLISHED, Exam::STATUS_ONGOING, Exam::STATUS_COMPLETED,
+                ]))
                 ->count(),
             ...$this->fees->portalSummary($student),
         ]);
@@ -96,6 +107,11 @@ class StudentPortalController extends Controller
         }
 
         $student = $matches->first();
+
+        session([
+            'portal_student_id' => $student->id,
+            'portal_institute_id' => $student->institute_id,
+        ]);
 
         // Fetch Study Materials for the student's course and batch
         $studyMaterials = collect();

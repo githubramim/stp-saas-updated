@@ -12,6 +12,7 @@ class UiStateController extends Controller
 {
     /** Route names that may receive session-backed filter values. */
     private const FILTER_ROUTES = [
+        'assessment.dashboard', 'assessment.question-bank.index', 'assessment.evaluations.index', 'assessment.results',
         'accounts.expenses', 'accounts.profit-loss', 'accounts.profit-loss.csv', 'accounts.salaries',
         'attendance.index', 'attendance.monthly-report', 'attendance.monthly-report.csv',
         'attendance.project-report', 'attendance.project-report.csv',

@@ -4,18 +4,29 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ExamAnswer extends Model
 {
     protected $fillable = [
-        'exam_result_id', 'exam_question_id', 'given_answer', 'is_correct', 'marks_awarded',
+        'exam_result_id', 'exam_attempt_id', 'exam_question_id', 'given_answer',
+        'answer_text', 'selected_options', 'file_path', 'file_name', 'file_mime',
+        'file_size', 'marked_for_review', 'question_order', 'options_order',
+        'is_correct', 'marks_awarded', 'manual_marks', 'feedback', 'graded_by',
+        'graded_at', 'submitted_at',
     ];
 
     protected function casts(): array
     {
         return [
+            'selected_options' => 'array',
+            'options_order' => 'array',
+            'marked_for_review' => 'boolean',
             'is_correct' => 'boolean',
             'marks_awarded' => 'decimal:2',
+            'manual_marks' => 'decimal:2',
+            'graded_at' => 'datetime',
+            'submitted_at' => 'datetime',
         ];
     }
 
@@ -27,5 +38,33 @@ class ExamAnswer extends Model
     public function question(): BelongsTo
     {
         return $this->belongsTo(ExamQuestion::class, 'exam_question_id');
+    }
+
+    public function attempt(): BelongsTo
+    {
+        return $this->belongsTo(ExamAttempt::class, 'exam_attempt_id');
+    }
+
+    public function criterionGrades(): HasMany
+    {
+        return $this->hasMany(AssessmentCriterionGrade::class, 'exam_answer_id');
+    }
+
+    public function grades(): HasMany
+    {
+        return $this->hasMany(AssessmentGrade::class, 'exam_answer_id');
+    }
+
+    public function displayAnswer(): string
+    {
+        if ($this->answer_text) {
+            return $this->answer_text;
+        }
+
+        if ($this->selected_options) {
+            return implode(', ', array_map('strtoupper', (array) $this->selected_options));
+        }
+
+        return (string) $this->given_answer;
     }
 }

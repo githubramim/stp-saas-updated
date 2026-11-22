@@ -21,9 +21,14 @@
                     <span class="text-xs text-slate-400 font-mono">{{ $student->reference_no }}</span>
                 </div>
             </div>
-            <a href="{{ route('portal.index') }}" class="text-xs text-slate-400 hover:text-white transition bg-slate-800 px-3 py-1.5 rounded-lg border border-slate-700">
-                ← Exit Portal
-            </a>
+            <div class="flex items-center gap-2">
+                <a href="{{ route('portal.exams.index') }}" class="text-xs text-indigo-300 hover:text-white transition bg-indigo-600/20 px-3 py-1.5 rounded-lg border border-indigo-500/40">
+                    📝 My Exams
+                </a>
+                <a href="{{ route('portal.index') }}" class="text-xs text-slate-400 hover:text-white transition bg-slate-800 px-3 py-1.5 rounded-lg border border-slate-700">
+                    ← Exit Portal
+                </a>
+            </div>
         </div>
     </header>
 

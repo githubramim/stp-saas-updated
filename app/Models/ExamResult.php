@@ -15,7 +15,8 @@ class ExamResult extends Model
         'institute_id', 'exam_id', 'student_id', 'batch_id',
         'total_marks', 'obtained_marks', 'percentage',
         'grade_point', 'grade_letter', 'is_pass', 'is_absent',
-        'remarks', 'entered_by', 'entered_at',
+        'remarks', 'feedback', 'entered_by', 'entered_at',
+        'exam_attempt_id', 'result_published_at',
     ];
 
     protected function casts(): array
@@ -28,6 +29,7 @@ class ExamResult extends Model
             'is_pass' => 'boolean',
             'is_absent' => 'boolean',
             'entered_at' => 'datetime',
+            'result_published_at' => 'datetime',
         ];
     }
 
@@ -54,6 +56,34 @@ class ExamResult extends Model
     public function answers(): HasMany
     {
         return $this->hasMany(ExamAnswer::class);
+    }
+
+    public function attempt(): BelongsTo
+    {
+        return $this->belongsTo(ExamAttempt::class, 'exam_attempt_id');
+    }
+
+    public function isPublishedForStudent(): bool
+    {
+        $exam = $this->exam;
+
+        if (! $exam) {
+            return false;
+        }
+
+        if ($this->result_published_at) {
+            return $this->result_published_at->lessThanOrEqualTo(now());
+        }
+
+        if ($exam->result_published_at) {
+            return $exam->result_published_at->lessThanOrEqualTo(now());
+        }
+
+        if ($exam->result_release === Exam::RESULT_RELEASE_MANUAL) {
+            return false;
+        }
+
+        return $exam->isPublished();
     }
 
     /**
@@ -185,7 +215,14 @@ class ExamResult extends Model
             ->where('student_id', $studentId)
             ->where('is_absent', false)
             ->when($instituteId, fn ($q) => $q->where('institute_id', $instituteId))
-            ->whereHas('exam', fn ($q) => $q->where('status', Exam::STATUS_PUBLISHED))
+            ->whereHas('exam', function ($q) {
+                $q->whereIn('status', [
+                    Exam::STATUS_PUBLISHED, Exam::STATUS_ONGOING, Exam::STATUS_COMPLETED,
+                ])->where(function ($published) {
+                    $published->whereNull('result_published_at')
+                        ->orWhere('result_published_at', '<=', now());
+                });
+            })
             ->where('total_marks', '>', 0)
             ->get();
 

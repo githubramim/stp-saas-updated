@@ -148,6 +148,24 @@
                 <span class="item-text">{{ __('Exams') }}</span>
             </a>
 
+            <!-- 7.2.1 Assessment Management -->
+            <a href="{{ route('assessment.dashboard') }}" class="sidebar-item {{ request()->routeIs('assessment.dashboard') ? 'active' : '' }}">
+                <i class="bi bi-clipboard2-pulse item-icon text-fuchsia-400"></i>
+                <span class="item-text">{{ __('Assessments') }}</span>
+            </a>
+            <a href="{{ route('assessment.question-bank.index') }}" class="sidebar-item {{ request()->routeIs('assessment.question-bank.*') ? 'active' : '' }}">
+                <i class="bi bi-collection item-icon text-sky-400"></i>
+                <span class="item-text">{{ __('Question Bank') }}</span>
+            </a>
+            <a href="{{ route('assessment.evaluations.index') }}" class="sidebar-item {{ request()->routeIs('assessment.evaluations.*') ? 'active' : '' }}">
+                <i class="bi bi-pencil-square item-icon text-amber-400"></i>
+                <span class="item-text">{{ __('Pending Evaluations') }}</span>
+            </a>
+            <a href="{{ route('assessment.results') }}" class="sidebar-item {{ request()->routeIs('assessment.results*') ? 'active' : '' }}">
+                <i class="bi bi-bar-chart item-icon text-emerald-400"></i>
+                <span class="item-text">{{ __('Assessment Reports') }}</span>
+            </a>
+
             <a href="{{ route('certificates.index') }}" class="sidebar-item {{ request()->routeIs('certificates.*') ? 'active' : '' }}">
                 <i class="bi bi-award item-icon text-orange-400"></i>
                 <span class="item-text">{{ __('Certificates') }}</span>

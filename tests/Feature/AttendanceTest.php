@@ -27,7 +27,7 @@ class AttendanceTest extends TestCase
             'status' => 'active',
         ]);
 
-        $user = User::create([
+        $user = User::forceCreate([
             'name' => 'Admin '.$tag,
             'email' => "admin{$tag}@test.com",
             'password' => bcrypt('password'),
@@ -110,7 +110,8 @@ class AttendanceTest extends TestCase
         [, $user] = $this->base();
 
         $this->actingAs($user)->get('/attendance')->assertOk();
-        $this->actingAs($user)->get('/attendance/create')->assertOk();
+        // Standalone create pages were replaced by modals on the index page.
+        $this->actingAs($user)->get('/attendance/create')->assertNotFound();
     }
 
     public function test_session_can_be_created()
@@ -275,8 +276,10 @@ class AttendanceTest extends TestCase
         [$otherInstitute, , $otherProject, $otherCourse, $otherBatch] = $this->base('b');
         $session = $this->makeSession($otherInstitute, $otherProject, $otherCourse, $otherBatch);
 
-        $this->actingAs($user)->get("/attendance/{$session->id}")->assertForbidden();
-        $this->actingAs($user)->post("/attendance/{$session->id}/close")->assertForbidden();
+        // The institute global scope hides other tenants at query time, so
+        // implicit route-model binding answers 404 instead of 403.
+        $this->actingAs($user)->get("/attendance/{$session->id}")->assertNotFound();
+        $this->actingAs($user)->post("/attendance/{$session->id}/close")->assertNotFound();
     }
 
     public function test_regenerating_qr_changes_token()

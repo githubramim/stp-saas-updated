@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Notice;
 use App\Support\BranchContext;
+use App\Support\TenantContext;
 use Illuminate\Http\Request;
 
 class NoticeController extends Controller
@@ -33,7 +34,7 @@ class NoticeController extends Controller
         $validated['branch_id'] = BranchContext::scopeId();
         $validated['created_by'] = auth()->id();
         if ($request->hasFile('attachment')) {
-            $validated['attachment'] = $request->file('attachment')->store('notices', 'public');
+            $validated['attachment'] = $request->file('attachment')->store(TenantContext::path('notices'), 'public');
         }
         Notice::create($validated);
 
@@ -66,7 +67,7 @@ class NoticeController extends Controller
         ]);
         $validated['is_pinned'] = $request->boolean('is_pinned');
         if ($request->hasFile('attachment')) {
-            $validated['attachment'] = $request->file('attachment')->store('notices', 'public');
+            $validated['attachment'] = $request->file('attachment')->store(TenantContext::path('notices'), 'public');
         }
         $notice->update($validated);
 

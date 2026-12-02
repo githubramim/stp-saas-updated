@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToInstitute;
 use App\Models\Concerns\BelongsToBranch;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -12,6 +13,8 @@ use Illuminate\Support\Carbon;
 class ExamAttempt extends Model
 {
     use BelongsToBranch;
+
+    use BelongsToInstitute;
 
     public const STATUS_IN_PROGRESS = 'in_progress';
 

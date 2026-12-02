@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -31,7 +32,7 @@ class InstituteController extends Controller
 
         if ($request->hasFile('logo')) {
             $request->validate(['logo' => 'image|mimes:jpeg,png,jpg|max:2048']);
-            $path = $request->file('logo')->store('logos', 'public');
+            $path = $request->file('logo')->store(TenantContext::path('logos'), 'public');
             $institute->update(['logo' => $path]);
         }
 

@@ -20,7 +20,7 @@ class BatchManagementTest extends TestCase
             'mobile' => '01712345678', 'email' => 'inst@test.com', 'status' => 'active',
         ]);
 
-        $user = User::create([
+        $user = User::forceCreate([
             'name' => 'Admin', 'email' => 'admin@test.com',
             'password' => bcrypt('password'), 'institute_id' => $institute->id, 'role' => 'admin',
         ]);
@@ -88,7 +88,7 @@ class BatchManagementTest extends TestCase
             'name' => 'Other Batch', 'seat_capacity' => 10,
         ]);
 
-        $this->actingAs($user)->get("/batches/{$batch->id}/edit")->assertForbidden();
+        $this->actingAs($user)->get("/batches/{$batch->id}/edit")->assertNotFound();
     }
 
     public function test_batch_can_be_updated()

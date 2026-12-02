@@ -22,7 +22,7 @@ class CourseManagementTest extends TestCase
             'status' => 'active',
         ]);
 
-        $user = User::create([
+        $user = User::forceCreate([
             'name' => 'Admin',
             'email' => 'admin@test.com',
             'password' => bcrypt('password'),
@@ -77,7 +77,7 @@ class CourseManagementTest extends TestCase
         $response->assertSessionHasErrors('name');
     }
 
-    public function test_course_belongs_to_institute()
+    public function test_course_from_another_institute_is_not_found()
     {
         [$institute, $user] = $this->createInstituteAndUser();
 
@@ -96,7 +96,7 @@ class CourseManagementTest extends TestCase
         ]);
 
         $response = $this->actingAs($user)->get("/courses/{$course->id}/edit");
-        $response->assertForbidden();
+        $response->assertNotFound();
     }
 
     public function test_course_can_be_updated()

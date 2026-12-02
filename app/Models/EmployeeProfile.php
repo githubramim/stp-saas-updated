@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToInstitute;
 use App\Models\Concerns\BelongsToBranch;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -10,6 +11,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class EmployeeProfile extends Model
 {
     use BelongsToBranch;
+
+    use BelongsToInstitute;
+
     use HasFactory;
 
     public const STATUS_ACTIVE = 'active';

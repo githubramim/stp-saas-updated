@@ -292,17 +292,24 @@ Route::middleware('auth')->group(function () {
     Route::post('/applications/{student}/remove-batch', [AdmissionController::class, 'removeFromBatch'])->name('admissions.remove-batch');
     Route::get('/students', [AdmissionController::class, 'students'])->name('admissions.students');
 
-    Route::get('/institute/edit', [InstituteController::class, 'edit'])->name('institute.edit');
-    Route::patch('/institute/update', [InstituteController::class, 'update'])->name('institute.update');
+    // Tenant settings are owner-only; finance/staff roles must not be able to
+    // rename the institute or change its billing/identity details.
+    Route::middleware('permission:settings.manage')->group(function () {
+        Route::get('/institute/edit', [InstituteController::class, 'edit'])->name('institute.edit');
+        Route::patch('/institute/update', [InstituteController::class, 'update'])->name('institute.update');
+    });
 
     // Branch Management (BRD module #21). switch/assign must be registered
     // before the resource so /branches/switch is not captured by show().
-    Route::post('/branches/switch', [BranchController::class, 'switchBranch'])->name('branches.switch');
-    Route::post('/branches/assign', [BranchController::class, 'assign'])->name('branches.assign');
-    Route::resource('branches', BranchController::class)->except(['create', 'show']);
+    Route::middleware('permission:branches.manage')->group(function () {
+        Route::post('/branches/switch', [BranchController::class, 'switchBranch'])->name('branches.switch');
+        Route::post('/branches/assign', [BranchController::class, 'assign'])->name('branches.assign');
+        Route::resource('branches', BranchController::class)->except(['create', 'show']);
+    });
 
-    // HR & Employee Management (BRD module #22)
-    Route::prefix('hr')->name('hr.')->group(function () {
+    // HR & Employee Management (BRD module #22). Employee records, leave
+    // approvals and payroll are owner-only; trainers/staff cannot reach them.
+    Route::prefix('hr')->name('hr.')->middleware('permission:hr.manage')->group(function () {
         Route::get('/', [HRController::class, 'dashboard'])->name('dashboard');
 
         Route::get('/employees/create', [HRController::class, 'createEmployee'])->name('employees.create');
@@ -413,7 +420,7 @@ Route::middleware('auth')->group(function () {
     });
 
         // Accounts & Expense Management (daily expenses, salary sheets, P&L)
-    Route::prefix('accounts')->name('accounts.')->group(function () {
+    Route::prefix('accounts')->name('accounts.')->middleware('permission:accounts.manage')->group(function () {
         Route::get('/', [AccountController::class, 'dashboard'])->name('dashboard');
         Route::get('/income', [AccountController::class, 'income'])->name('income');
         Route::post('/income', [AccountController::class, 'storeIncome'])->name('income.store');
@@ -462,7 +469,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/profit-loss.csv', [AccountController::class, 'profitLossCsv'])->name('profit-loss.csv');
     });
     // Marketing & Lead Management (Mini CRM)
-    Route::prefix('crm')->name('crm.')->group(function () {
+    Route::prefix('crm')->name('crm.')->middleware('permission:crm.manage')->group(function () {
         Route::get('/', [CrmController::class, 'dashboard'])->name('dashboard');
 
         Route::get('/leads', [CrmController::class, 'leads'])->name('leads');

@@ -53,7 +53,7 @@ class StudentApplicationTest extends TestCase
     public function test_admin_can_approve_student()
     {
         $inst = Institute::create(['name' => 'Test', 'code' => 'TST', 'mobile' => '01711111111', 'email' => 't@t.com', 'status' => 'active']);
-        $user = User::create(['name' => 'Admin', 'email' => 'a@t.com', 'password' => bcrypt('p'), 'institute_id' => $inst->id, 'role' => 'admin']);
+        $user = User::forceCreate(['name' => 'Admin', 'email' => 'a@t.com', 'password' => bcrypt('p'), 'institute_id' => $inst->id, 'role' => 'admin']);
         $course = Course::create(['institute_id' => $inst->id, 'name' => 'Web', 'fee' => 0, 'seat_capacity' => 30]);
         $batch = Batch::create(['institute_id' => $inst->id, 'course_id' => $course->id, 'name' => 'B1', 'seat_capacity' => 20]);
         $student = Student::create(['institute_id' => $inst->id, 'course_id' => $course->id, 'batch_id' => $batch->id, 'name_en' => 'S1', 'father_name_en' => 'F', 'mother_name_en' => 'M', 'contact' => '01712345678', 'dob' => '2000-01-01', 'gender' => 'Male', 'id_type' => 'NID', 'id_no' => '123', 'guardian_contact' => '01712345679', 'guardian_relation' => 'F', 'reference_no' => 'STP-TEST123', 'status' => 'applied']);
@@ -65,7 +65,7 @@ class StudentApplicationTest extends TestCase
     public function test_admin_can_change_student_batch()
     {
         $inst = Institute::create(['name' => 'Test', 'code' => 'TST', 'mobile' => '01711111111', 'email' => 't@t.com', 'status' => 'active']);
-        $user = User::create(['name' => 'Admin', 'email' => 'a@t.com', 'password' => bcrypt('p'), 'institute_id' => $inst->id, 'role' => 'admin']);
+        $user = User::forceCreate(['name' => 'Admin', 'email' => 'a@t.com', 'password' => bcrypt('p'), 'institute_id' => $inst->id, 'role' => 'admin']);
         $course = Course::create(['institute_id' => $inst->id, 'name' => 'Web', 'fee' => 0, 'seat_capacity' => 30]);
         $batch1 = Batch::create(['institute_id' => $inst->id, 'course_id' => $course->id, 'name' => 'B1', 'seat_capacity' => 20]);
         $batch2 = Batch::create(['institute_id' => $inst->id, 'course_id' => $course->id, 'name' => 'B2', 'seat_capacity' => 20]);
@@ -78,7 +78,7 @@ class StudentApplicationTest extends TestCase
     public function test_admin_can_remove_student_from_batch()
     {
         $inst = Institute::create(['name' => 'Test', 'code' => 'TST', 'mobile' => '01711111111', 'email' => 't@t.com', 'status' => 'active']);
-        $user = User::create(['name' => 'Admin', 'email' => 'a@t.com', 'password' => bcrypt('p'), 'institute_id' => $inst->id, 'role' => 'admin']);
+        $user = User::forceCreate(['name' => 'Admin', 'email' => 'a@t.com', 'password' => bcrypt('p'), 'institute_id' => $inst->id, 'role' => 'admin']);
         $course = Course::create(['institute_id' => $inst->id, 'name' => 'Web', 'fee' => 0, 'seat_capacity' => 30]);
         $batch = Batch::create(['institute_id' => $inst->id, 'course_id' => $course->id, 'name' => 'B1', 'seat_capacity' => 20]);
         $student = Student::create(['institute_id' => $inst->id, 'course_id' => $course->id, 'batch_id' => $batch->id, 'name_en' => 'S1', 'father_name_en' => 'F', 'mother_name_en' => 'M', 'contact' => '01712345678', 'dob' => '2000-01-01', 'gender' => 'Male', 'id_type' => 'NID', 'id_no' => '123', 'guardian_contact' => '01712345679', 'guardian_relation' => 'F', 'reference_no' => 'STP-TEST789', 'status' => 'admitted']);

@@ -21,15 +21,22 @@ class SuperAdminSeeder extends Seeder
             ]
         );
 
-        User::firstOrCreate(
+        // Tenancy/privilege columns are not mass assignable, so they are set
+        // explicitly. This demo account is the platform operator and bypasses
+        // the tenant scope through Gate::before().
+        $user = User::firstOrCreate(
             ['email' => 'admin@stp.com'],
             [
                 'name' => 'Institute Admin',
                 'password' => Hash::make('admin123'),
                 'phone' => '01700000000',
-                'role' => 'admin',
-                'institute_id' => $institute->id,
             ]
         );
+
+        $user->forceFill([
+            'role' => 'admin',
+            'institute_id' => $institute->id,
+            'is_super_admin' => true,
+        ])->save();
     }
 }

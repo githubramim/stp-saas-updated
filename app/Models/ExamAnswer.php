@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToInstitute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ExamAnswer extends Model
 {
+    use BelongsToInstitute;
+
     protected $fillable = [
         'exam_result_id', 'exam_attempt_id', 'exam_question_id', 'given_answer',
         'answer_text', 'selected_options', 'file_path', 'file_name', 'file_mime',
@@ -97,5 +100,17 @@ class ExamAnswer extends Model
         }
 
         return (string) $this->given_answer;
+    }
+
+    /**
+     * Tenancy is inherited from the parent record because this table has no
+     * direct institute_id column.
+     */
+    protected function instituteRelations(): array
+    {
+        return [
+            ['attempt', 'exam_attempts.institute_id'],
+            ['result', 'exam_results.institute_id'],
+        ];
     }
 }

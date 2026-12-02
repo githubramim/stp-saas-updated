@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToInstitute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class IdCardTemplate extends Model
 {
+    use BelongsToInstitute;
+
     public const TYPES = ['student', 'employee'];
 
     protected $fillable = [

@@ -267,16 +267,20 @@ class DummyExamsRoutineNotificationsSeeder extends Seeder
             }
         }
 
-        return User::firstOrCreate(
+        $trainer = User::firstOrCreate(
             ['email' => 'trainer.demo.'.$batch->id.'@demo.com'],
             [
                 'name' => 'Demo Trainer — '.$batch->name,
                 'password' => Hash::make('password123'),
                 'phone' => '019'.str_pad((string) $batch->id, 8, '0', STR_PAD_LEFT),
-                'role' => 'trainer',
-                'institute_id' => $instituteId,
             ]
         );
+        $trainer->forceFill([
+            'role' => 'trainer',
+            'institute_id' => $instituteId,
+        ])->save();
+
+        return $trainer;
     }
 
     private function seedNotifications(int $instituteId, ?int $adminId): int

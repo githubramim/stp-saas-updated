@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\Institute;
+use App\Models\Subscription;
 use App\Models\User;
+use Database\Seeders\PlanSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -42,6 +44,31 @@ class STPRegistrationTest extends TestCase
 
         $this->assertEquals($institute->id, $user->institute_id);
         $this->assertAuthenticated();
+    }
+
+    public function test_registration_starts_a_starter_trial()
+    {
+        $this->seed(PlanSeeder::class);
+
+        $this->post('/register', [
+            'institute_name' => 'Trial Institute',
+            'institute_code' => 'TRIAL01',
+            'mobile' => '01712345670',
+            'admin_name' => 'Trial Admin',
+            'email' => 'trial@test.com',
+            'password' => 'password',
+            'password_confirmation' => 'password',
+        ])->assertRedirect('/dashboard');
+
+        $institute = Institute::where('code', 'TRIAL01')->firstOrFail();
+
+        $subscription = Subscription::withoutGlobalScope('institute')
+            ->where('institute_id', $institute->id)
+            ->firstOrFail();
+
+        $this->assertSame(Subscription::STATUS_TRIALING, $subscription->status);
+        $this->assertNotNull($subscription->trial_ends_at);
+        $this->assertTrue($subscription->onTrial());
     }
 
     public function test_stp_cannot_register_with_duplicate_code()

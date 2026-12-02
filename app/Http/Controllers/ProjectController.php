@@ -8,6 +8,7 @@ use App\Models\Course;
 use App\Models\Project;
 use App\Models\Student;
 use App\Support\BranchContext;
+use App\Support\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
@@ -82,7 +83,7 @@ class ProjectController extends Controller
         ]);
 
         if ($request->hasFile('mou_file')) {
-            $validated['mou_file_path'] = $request->file('mou_file')->store('mou', 'public');
+            $validated['mou_file_path'] = $request->file('mou_file')->store(TenantContext::path('mou'), 'public');
         }
 
         unset($validated['mou_file']);
@@ -133,7 +134,7 @@ class ProjectController extends Controller
             if ($project->mou_file_path) {
                 Storage::disk('public')->delete($project->mou_file_path);
             }
-            $validated['mou_file_path'] = $request->file('mou_file')->store('mou', 'public');
+            $validated['mou_file_path'] = $request->file('mou_file')->store(TenantContext::path('mou'), 'public');
         }
 
         unset($validated['mou_file']);

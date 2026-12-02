@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToInstitute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ExamAuditLog extends Model
 {
+    use BelongsToInstitute;
+
     public $timestamps = false;
 
     protected $table = 'exam_audit_logs';

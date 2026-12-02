@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToInstitute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ExamQuestion extends Model
 {
+    use BelongsToInstitute;
+
     public const TYPE_MCQ = 'mcq';
     public const TYPE_MCQ_SINGLE = 'mcq_single';
     public const TYPE_TRUE_FALSE = 'true_false';
@@ -219,5 +222,16 @@ class ExamQuestion extends Model
     {
         $v = preg_replace('/\s+/u', ' ', trim((string) $value)) ?? '';
         return mb_strtolower($v);
+    }
+
+    /**
+     * Tenancy is inherited from the parent record because this table has no
+     * direct institute_id column.
+     */
+    protected function instituteRelations(): array
+    {
+        return [
+            ['exam', 'exams.institute_id'],
+        ];
     }
 }

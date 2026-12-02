@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToInstitute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class AssessmentCriterionGrade extends Model
 {
+    use BelongsToInstitute;
+
     protected $table = 'assessment_criterion_grades';
 
     protected $fillable = [

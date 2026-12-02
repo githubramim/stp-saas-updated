@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToInstitute;
 use App\Models\Concerns\BelongsToBranch;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -10,6 +11,8 @@ use Illuminate\Support\Carbon;
 class SalarySheet extends Model
 {
     use BelongsToBranch;
+
+    use BelongsToInstitute;
 
     public const STATUS_DRAFT = 'draft';
     public const STATUS_PAID = 'paid';

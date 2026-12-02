@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToInstitute;
 use App\Models\Concerns\BelongsToBranch;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,6 +12,8 @@ use Illuminate\Support\Str;
 class AssessmentQuestion extends Model
 {
     use BelongsToBranch;
+
+    use BelongsToInstitute;
 
     public const TYPE_MCQ = 'mcq';
     public const TYPE_MCQ_SINGLE = 'mcq_single';

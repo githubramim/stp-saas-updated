@@ -24,7 +24,7 @@ class ProjectDashboardTest extends TestCase
             'status' => 'active',
         ]);
 
-        $user = User::create([
+        $user = User::forceCreate([
             'name' => 'Admin D',
             'email' => 'admin.dash@test.com',
             'password' => bcrypt('password'),

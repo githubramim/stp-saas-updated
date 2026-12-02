@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToInstitute;
 use Illuminate\Database\Eloquent\Model;
 
 class GradeScale extends Model
 {
+    use BelongsToInstitute;
+
     protected $fillable = [
         'institute_id', 'min_percentage', 'max_percentage',
         'grade_point', 'grade_letter', 'remark',
@@ -40,5 +43,14 @@ class GradeScale extends Model
         }
 
         return $query->first();
+    }
+
+    /**
+     * Grade scales can be defined globally (institute_id NULL) and overridden
+     * per institute, so the tenant scope must keep the shared rows visible.
+     */
+    protected function instituteScopeAllowsGlobal(): bool
+    {
+        return true;
     }
 }

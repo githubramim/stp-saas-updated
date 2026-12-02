@@ -16,6 +16,13 @@ class AccountingService
 {
     public function ensureDefaults(int $instituteId, ?int $branchId = null): void
     {
+        // Platform-level users (for example a super admin browsing without an
+        // impersonated tenant) have no institute. Never write tenant rows with
+        // a zero/negative institute id; it would violate the tenant foreign key.
+        if ($instituteId <= 0) {
+            return;
+        }
+
         $defaults = [
             ['code' => '1000', 'name' => 'Cash in Hand', 'type' => 'asset', 'sub_type' => 'cash', 'normal_balance' => 'debit'],
             ['code' => '1100', 'name' => 'Bank Accounts', 'type' => 'asset', 'sub_type' => 'bank', 'normal_balance' => 'debit'],

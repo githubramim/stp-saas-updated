@@ -39,10 +39,12 @@ class AddDemoTrainersSeeder extends Seeder
                             'name' => "Lead Trainer - " . $batch->name,
                             'password' => $passwordHash,
                             'phone' => '017' . rand(10000000, 99999999),
-                            'role' => 'trainer',
-                            'institute_id' => $instituteId,
                         ]
                     );
+                    $trainer1->forceFill([
+                        'role' => 'trainer',
+                        'institute_id' => $instituteId,
+                    ])->save();
 
                     // Trainer 2: Assistant / Co-Demo Trainer
                     $trainer2Email = "trainer.assistant.{$batch->id}@demo.com";
@@ -52,10 +54,12 @@ class AddDemoTrainersSeeder extends Seeder
                             'name' => "Assistant Trainer - " . $batch->name,
                             'password' => $passwordHash,
                             'phone' => '018' . rand(10000000, 99999999),
-                            'role' => 'trainer',
-                            'institute_id' => $instituteId,
                         ]
                     );
+                    $trainer2->forceFill([
+                        'role' => 'trainer',
+                        'institute_id' => $instituteId,
+                    ])->save();
 
                     // Assign Lead Trainer to batch trainer_id
                     $batch->update([

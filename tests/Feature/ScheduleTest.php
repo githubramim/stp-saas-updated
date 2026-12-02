@@ -25,7 +25,7 @@ class ScheduleTest extends TestCase
             'status' => 'active',
         ]);
 
-        $user = User::create([
+        $user = User::forceCreate([
             'name' => 'Admin '.$tag,
             'email' => "admin.sched{$tag}@test.com",
             'password' => bcrypt('password'),
@@ -58,7 +58,7 @@ class ScheduleTest extends TestCase
 
     private function makeTrainer($institute, string $tag = 't'): User
     {
-        return User::create([
+        return User::forceCreate([
             'name' => 'Trainer '.$tag,
             'email' => "trainer.sched{$tag}@test.com",
             'password' => bcrypt('password'),
@@ -108,7 +108,9 @@ class ScheduleTest extends TestCase
         [, $user] = $this->base();
 
         $this->actingAs($user)->get('/schedules')->assertOk();
-        $this->actingAs($user)->get('/schedules/create')->assertOk();
+        // Schedule creation is a modal on the index page; there is no
+        // standalone /schedules/create route.
+        $this->actingAs($user)->get('/schedules/create')->assertNotFound();
     }
 
     public function test_schedule_can_be_created()
@@ -290,10 +292,13 @@ class ScheduleTest extends TestCase
         [$otherInstitute, $otherUser, $otherProject, , $otherBatch] = $this->base('b');
         $schedule = $this->makeSchedule($otherInstitute, $otherProject, $otherBatch);
 
-        $this->actingAs($user)->get("/schedules/{$schedule->id}/edit")->assertForbidden();
-        $this->actingAs($user)->put("/schedules/{$schedule->id}", $this->payload($otherBatch))->assertForbidden();
-
+        // Create the second fixture before acting as the first tenant; the
+        // write guard correctly rejects cross-tenant writes once authenticated.
         $otherSchedule = $this->makeSchedule($otherInstitute, $otherProject, $otherBatch, ['room' => 'X']);
+
+        $this->actingAs($user)->get("/schedules/{$schedule->id}/edit")->assertNotFound();
+        $this->actingAs($user)->put("/schedules/{$schedule->id}", $this->payload($otherBatch))->assertNotFound();
+
         $this->actingAs($otherUser)->delete("/schedules/{$otherSchedule->id}")->assertRedirect(route('schedules.index'));
     }
 

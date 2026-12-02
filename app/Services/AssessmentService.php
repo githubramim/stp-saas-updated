@@ -8,6 +8,7 @@ use App\Models\ExamAttempt;
 use App\Models\ExamQuestion;
 use App\Models\ExamResult;
 use App\Models\Student;
+use App\Support\TenantContext;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -245,7 +246,7 @@ class AssessmentService
         if ($file) {
             $this->deleteAnswerFile($answer);
 
-            $directory = 'assessment/answers/'.$attempt->id;
+            $directory = TenantContext::path('assessment/answers/'.$attempt->id);
             $name = 'q'.$question->id.'_'.uniqid('', true).'.'.$file->getClientOriginalExtension();
             $path = Storage::disk('local')->putFileAs($directory, $file, $name);
 

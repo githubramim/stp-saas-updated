@@ -113,10 +113,12 @@ class DummyDataSeeder extends Seeder
                         'name' => 'Trainer ' . $cConfig['code'] . ' Lead',
                         'password' => Hash::make('trainer123'),
                         'phone' => '017' . rand(10000000, 99999999),
-                        'role' => 'trainer',
-                        'institute_id' => $institute->id,
                     ]
                 );
+                $trainer1->forceFill([
+                    'role' => 'trainer',
+                    'institute_id' => $institute->id,
+                ])->save();
 
                 $trainer2 = User::firstOrCreate(
                     ['email' => strtolower($pConfig['code']) . '.trainer' . ($cIndex * 2 + 2) . '@stp.com'],
@@ -124,10 +126,12 @@ class DummyDataSeeder extends Seeder
                         'name' => 'Trainer ' . $cConfig['code'] . ' Associate',
                         'password' => Hash::make('trainer123'),
                         'phone' => '018' . rand(10000000, 99999999),
-                        'role' => 'trainer',
-                        'institute_id' => $institute->id,
                     ]
                 );
+                $trainer2->forceFill([
+                    'role' => 'trainer',
+                    'institute_id' => $institute->id,
+                ])->save();
 
                 $createdTrainers[] = $trainer1;
                 $createdTrainers[] = $trainer2;

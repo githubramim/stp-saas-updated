@@ -39,10 +39,17 @@ class AdmissionController extends Controller
     public function approve(Student $student)
     {
         $this->assertBranchContext($student);
+
+        // Admitted students belong to the branch active in the top bar. Fall
+        // back to the student's existing branch or the admin's branch when no
+        // branch is selected (e.g. an institute without branches), instead of
+        // writing 0 and violating the foreign key.
+        $branchId = BranchContext::scopeId()
+            ?: ($student->branch_id ?: Auth::user()->branch_id ?: null);
+
         $student->update([
             'status' => 'admitted',
-            // Admitted students belong to the branch active in the top bar.
-            'branch_id' => BranchContext::scopeId(),
+            'branch_id' => $branchId,
         ]);
 
         return back()->with('success', 'Student admitted successfully.');

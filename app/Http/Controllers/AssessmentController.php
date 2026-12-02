@@ -17,6 +17,7 @@ use App\Models\Project;
 use App\Services\AssessmentAuditService;
 use App\Services\AssessmentService;
 use App\Support\Spreadsheet\XlsxReader;
+use App\Support\TenantContext;
 use App\Support\Spreadsheet\XlsxWriter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -940,7 +941,7 @@ class AssessmentController extends Controller
             return null;
         }
 
-        return $request->file('reference_file')->store('assessment/reference', 'local');
+        return $request->file('reference_file')->store(TenantContext::path('assessment/reference'), 'local');
     }
 
     private function bankExportHeader(): array

@@ -10,6 +10,7 @@ use App\Models\Student;
 use App\Models\User;
 use App\Support\BranchContext;
 use App\Support\IdCardToken;
+use App\Support\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 
@@ -216,7 +217,7 @@ class IdCardController extends Controller
                 Storage::disk('public')->delete($student->photo_path);
             }
 
-            $student->photo_path = $request->file('photo')->store('student-photos', 'public');
+            $student->photo_path = $request->file('photo')->store(TenantContext::path('student-photos'), 'public');
             $student->save();
         } else {
             $user = User::where('institute_id', $institute->id)
@@ -227,7 +228,7 @@ class IdCardController extends Controller
                 Storage::disk('public')->delete($user->photo_path);
             }
 
-            $user->photo_path = $request->file('photo')->store('employee-photos', 'public');
+            $user->photo_path = $request->file('photo')->store(TenantContext::path('employee-photos'), 'public');
             $user->save();
         }
 

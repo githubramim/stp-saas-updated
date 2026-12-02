@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Batch;
 use App\Models\Course;
 use App\Models\StudyMaterial;
+use App\Support\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
@@ -81,7 +82,7 @@ class StudyMaterialController extends Controller
         }
 
         $file = $request->file('file');
-        $path = $file->store('study-materials', 'public');
+        $path = $file->store(TenantContext::path('study-materials'), 'public');
 
         StudyMaterial::create([
             'institute_id' => $instituteId,

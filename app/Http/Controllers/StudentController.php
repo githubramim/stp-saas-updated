@@ -7,6 +7,7 @@ use App\Models\Course;
 use App\Models\Institute;
 use App\Models\Student;
 use App\Support\BranchContext;
+use App\Support\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -82,7 +83,7 @@ class StudentController extends Controller
         $data['signature_path'] = $this->saveBase64Image($request->signature_base64, 'signatures', 300, 80);
 
         if ($request->hasFile('nid_file')) {
-            $data['nid_path'] = $request->file('nid_file')->store('nids', 'public');
+            $data['nid_path'] = $request->file('nid_file')->store(TenantContext::path('nids'), 'public');
         }
 
         Student::create($data);

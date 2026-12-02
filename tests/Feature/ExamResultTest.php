@@ -37,7 +37,7 @@ class ExamResultTest extends TestCase
             'status' => 'active',
         ]);
 
-        $user = User::create([
+        $user = User::forceCreate([
             'name' => 'Admin '.$tag,
             'email' => "teacher{$tag}@test.com",
             'password' => bcrypt('password'),
@@ -135,7 +135,9 @@ class ExamResultTest extends TestCase
         [, $user] = $this->base();
 
         $this->actingAs($user)->get('/exams')->assertOk();
-        $this->actingAs($user)->get('/exams/create')->assertOk();
+        // Exam creation is a modal on the index page; there is no standalone
+        // /exams/create route.
+        $this->actingAs($user)->get('/exams/create')->assertNotFound();
     }
 
     public function test_exam_is_created_with_questions_and_derived_total()
@@ -332,8 +334,8 @@ class ExamResultTest extends TestCase
         [$otherInstitute, $otherUser, $otherProject, $otherCourse, $otherBatch] = $this->base('b');
         $exam = $this->makeExam($otherInstitute, $otherUser, $otherProject, $otherCourse, $otherBatch);
 
-        $this->actingAs($user)->get("/exams/{$exam->id}")->assertForbidden();
-        $this->actingAs($user)->post("/exams/{$exam->id}/publish")->assertForbidden();
+        $this->actingAs($user)->get("/exams/{$exam->id}")->assertNotFound();
+        $this->actingAs($user)->post("/exams/{$exam->id}/publish")->assertNotFound();
     }
 
     public function test_results_csv_and_report_card_render()

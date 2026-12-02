@@ -90,8 +90,16 @@
                                 @if($question?->isMcq())
                                     <p class="mt-1 text-sm {{ $answer->is_correct ? 'text-emerald-300' : 'text-rose-300' }}">{{ $answer->is_correct ? 'Correct answer' : 'Incorrect answer' }}</p>
                                     <p class="mt-1 text-xs text-slate-400">Correct option: {{ implode(', ', array_map('strtoupper', $question->correctOptionKeys())) }}</p>
+                                @elseif($question?->isAutoGradable())
+                                    <p class="mt-1 text-sm {{ $answer->is_correct ? 'text-emerald-300' : 'text-rose-300' }}">{{ $answer->is_correct ? 'Correct answer' : 'Incorrect answer' }}</p>
+                                    @if($question->correct_answer)
+                                        <p class="mt-1 text-xs text-slate-400">Correct answer: {{ $question->correct_answer }}</p>
+                                    @endif
                                 @else
                                     <p class="mt-1 text-sm text-slate-300">Evaluated by teacher</p>
+                                    @if($question?->correct_answer)
+                                        <p class="mt-1 text-xs text-slate-400">Model answer: {{ $question->correct_answer }}</p>
+                                    @endif
                                 @endif
                                 @if($answer->feedback)
                                     <p class="mt-2 whitespace-pre-line text-xs text-slate-400">Feedback: {{ $answer->feedback }}</p>

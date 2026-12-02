@@ -106,10 +106,9 @@ class ExamAttempt extends Model
 
     public function hasPendingManualEvaluation(): bool
     {
+        $auto = [ExamQuestion::TYPE_MCQ, ExamQuestion::TYPE_MCQ_SINGLE, ExamQuestion::TYPE_TRUE_FALSE, ExamQuestion::TYPE_FILL_IN_BLANKS, ExamQuestion::TYPE_MATCHING];
         $manualQuestions = $this->answers()
-            ->whereHas('question', fn ($query) => $query->whereIn('question_type', [
-                ExamQuestion::TYPE_WRITTEN, ExamQuestion::TYPE_PRACTICAL,
-            ]))
+            ->whereHas('question', fn ($query) => $query->whereNotIn('question_type', $auto))
             ->whereNull('manual_marks')
             ->exists();
 

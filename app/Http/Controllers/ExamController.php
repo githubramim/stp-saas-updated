@@ -9,6 +9,7 @@ use App\Models\ExamResult;
 use App\Models\Project;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 
 class ExamController extends Controller
 {
@@ -209,7 +210,7 @@ class ExamController extends Controller
             'pass_marks' => 'nullable|numeric|min:0',
             'questions' => ['required', 'array', 'min:1'],
             'questions.*.question' => 'required|string|max:2000',
-            'questions.*.question_type' => ['required', 'in:mcq,written,practical'],
+            'questions.*.question_type' => ['required', Rule::in(array_keys(\App\Models\AssessmentQuestion::types()))],
             'questions.*.marks' => ['required', 'numeric', 'min:0.25', 'max:1000'],
             'questions.*.negative_marks' => ['nullable', 'numeric', 'min:0', 'max:1000'],
             'questions.*.option_a' => 'nullable|string|max:1000',
@@ -235,17 +236,20 @@ class ExamController extends Controller
             $marks = round((float) $data['marks'], 2);
             $total += $marks;
 
+            $type = \App\Models\AssessmentQuestion::normalizeType($data['question_type'] ?? ExamQuestion::TYPE_MCQ_SINGLE);
+            $isChoice = in_array($type, [ExamQuestion::TYPE_MCQ, ExamQuestion::TYPE_MCQ_SINGLE, ExamQuestion::TYPE_TRUE_FALSE], true);
             ExamQuestion::create([
                 'exam_id' => $exam->id,
                 'question' => $data['question'],
-                'question_type' => $data['question_type'],
+                'question_type' => $type,
                 'option_a' => $data['option_a'] ?? null,
                 'option_b' => $data['option_b'] ?? null,
                 'option_c' => $data['option_c'] ?? null,
                 'option_d' => $data['option_d'] ?? null,
-                'correct_option' => ($data['question_type'] ?? null) === ExamQuestion::TYPE_MCQ
-                    ? ($data['correct_option'] ?? null)
-                    : null,
+                'correct_option' => $isChoice ? ($data['correct_option'] ?? null) : null,
+                'correct_options' => $isChoice ? ($data['correct_options'] ?? null) : null,
+                'correct_answer' => $isChoice ? null : ($data['correct_answer'] ?? null),
+                'answer_meta' => $data['answer_meta'] ?? null,
                 'negative_marks' => round((float) ($data['negative_marks'] ?? 0), 2),
                 'marks' => $marks,
                 'display_order' => $index,
@@ -263,7 +267,7 @@ class ExamController extends Controller
             return $types->first();
         }
 
-        if ($types->contains(ExamQuestion::TYPE_MCQ)) {
+        if ($types->intersect([ExamQuestion::TYPE_MCQ, ExamQuestion::TYPE_MCQ_SINGLE, ExamQuestion::TYPE_TRUE_FALSE, ExamQuestion::TYPE_FILL_IN_BLANKS, ExamQuestion::TYPE_MATCHING])->isNotEmpty()) {
             return 'mixed';
         }
 

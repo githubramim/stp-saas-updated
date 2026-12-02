@@ -57,6 +57,37 @@ class ExamAnswer extends Model
 
     public function displayAnswer(): string
     {
+        $q = $this->question;
+        $type = $q?->question_type;
+
+        if ($q && $q->isMcq()) {
+            $selected = ExamQuestion::normalizeSelection($this->selected_options ?? $this->given_answer);
+            if ($selected !== []) {
+                $opts = $q->options();
+                return implode(', ', array_map(fn ($k) => strtoupper($k).(isset($opts[$k]) ? '. '.$opts[$k] : ''), $selected));
+            }
+        }
+
+        if ($type === ExamQuestion::TYPE_FILL_IN_BLANKS) {
+            $val = $this->selected_options;
+            if (is_string($this->answer_text) && str_starts_with(trim($this->answer_text), '[')) {
+                $decoded = json_decode($this->answer_text, true);
+                if (is_array($decoded)) $val = $decoded;
+            }
+            if (is_array($val)) return implode(' | ', array_map(fn ($v) => (string) $v, $val));
+        }
+
+        if ($type === ExamQuestion::TYPE_MATCHING) {
+            $val = $this->selected_options;
+            if (is_string($this->answer_text) && str_starts_with(trim($this->answer_text), '{')) {
+                $decoded = json_decode($this->answer_text, true);
+                if (is_array($decoded)) $val = $decoded;
+            }
+            if (is_array($val)) {
+                return collect($val)->map(fn ($r, $l) => "{$l} => {$r}")->implode('; ');
+            }
+        }
+
         if ($this->answer_text) {
             return $this->answer_text;
         }

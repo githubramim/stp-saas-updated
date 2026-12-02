@@ -2,743 +2,198 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ChartOfAccount;
+use App\Models\FinanceAccount;
+use App\Models\FinanceAsset;
+use App\Models\FinanceAuditLog;
+use App\Models\FinanceCategory;
+use App\Models\FinanceInvoice;
+use App\Models\FinanceInvoicePayment;
+use App\Models\FinanceLiability;
+use App\Models\FinanceTransfer;
+use App\Models\JournalEntry;
 use App\Models\SalarySheet;
+use App\Models\TaxRate;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\AccountingService;
 use App\Support\BranchContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 
 class AccountController extends Controller
 {
-    private function guard(): void
+    public function __construct(private readonly AccountingService $accounting) {}
+
+    private function guard(): void { abort_if(Auth::user()?->isTrainer(), 403, 'Trainers do not have access to Accounts & Expense Management.'); }
+    private function instituteId(): int { return (int) Auth::user()->institute_id; }
+    private function branchId(): ?int { $id = BranchContext::scopeId() ?: (int) (BranchContext::current(Auth::user())?->id ?? 0); return $id > 0 ? $id : null; }
+    private function ensure(): void { if (Schema::hasTable('chart_of_accounts')) $this->accounting->ensureDefaults($this->instituteId(), $this->branchId()); }
+    private function normalizeMonth(?string $month): string { return preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', (string) $month) ? (string) $month : now()->format('Y-m'); }
+    private function audit($auditable, string $action, $old = null, $new = null): void { $this->accounting->audit($this->instituteId(), $this->branchId(), $auditable, $action, $old, $new); }
+
+    private function resolveCategory(string $kind, Request $request): string
     {
-        abort_if(Auth::user()->isTrainer(), 403, 'Trainers do not have access to Accounts & Expense Management.');
+        $category = trim((string) $request->input('category', ''));
+        $custom = trim((string) $request->input('custom_category', ''));
+        if (in_array($category, ['Other Income', 'Other Expense', 'Others', ''], true) && $custom !== '') $category = $custom;
+        if ($category === '') throw ValidationException::withMessages(['category' => 'Category is required.']);
+        if (Schema::hasTable('finance_categories')) {
+            FinanceCategory::firstOrCreate(['institute_id' => $this->instituteId(), 'kind' => $kind, 'name' => $category], ['branch_id' => $this->branchId(), 'is_active' => true]);
+        }
+        return $category;
     }
 
-    private function instituteId(): int
+    private function filteredTransactions(Request $request, string $type)
     {
-        return (int) Auth::user()->institute_id;
+        $q = Transaction::where('institute_id', $this->instituteId())->where('type', $type);
+        $from = $request->input('from', $request->input('date_from'));
+        $to = $request->input('to', $request->input('date_to'));
+        if ($from) $q->whereDate('transaction_date', '>=', Carbon::parse($from)->toDateString());
+        if ($to) $q->whereDate('transaction_date', '<=', Carbon::parse($to)->toDateString());
+        if ($request->filled('category')) $q->where('category', $request->category);
+        if ($request->filled('status')) $q->where('status', $request->status);
+        if ($request->filled('account_id')) $q->where('finance_account_id', $request->account_id);
+        if ($request->filled('q')) {
+            $term = '%' . $request->q . '%';
+            $q->where(fn($qq) => $qq->where('description', 'like', $term)->orWhere('category', 'like', $term)->orWhere('vendor_name', 'like', $term)->orWhere('receipt_number', 'like', $term));
+        }
+        return $q;
     }
-
-    private function normalizeMonth(?string $month): string
+    public function dashboard(Request $request)
     {
-        return preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', (string) $month)
-            ? $month
-            : now()->format('Y-m');
-    }
-
-    /**
-     * @return array{0: Carbon, 1: Carbon}
-     */
-    private function monthRange(string $month): array
-    {
-        $start = Carbon::createFromFormat('Y-m', $month)->startOfMonth();
-
-        return [$start, $start->copy()->endOfMonth()];
-    }
-
-    private function staffQuery()
-    {
-        return User::query()
-            ->where('institute_id', $this->instituteId())
-            // Staff of the branch active in the top bar only (BRD module #21).
-            ->where('branch_id', BranchContext::scopeId())
-            ->orderBy('name');
-    }
-
-    /**
-     * Restrict salary sheets to staff of the active branch.
-     */
-    private function branchStaffSheetFilter($query)
-    {
-        return $query->whereHas('user', fn ($q) => $q->where('branch_id', BranchContext::scopeId()));
-    }
-
-    public function dashboard()
-    {
-        $this->guard();
-
-        $instituteId = $this->instituteId();
-        [$monthStart, $monthEnd] = $this->monthRange(now()->format('Y-m'));
-
-        $monthIncome = (float) Transaction::where('institute_id', $instituteId)
-            ->where('type', 'income')
-            ->whereBetween('transaction_date', [$monthStart, $monthEnd])
-            ->sum('amount');
-
-        $monthExpense = (float) Transaction::where('institute_id', $instituteId)
-            ->where('type', 'expense')
-            ->whereBetween('transaction_date', [$monthStart, $monthEnd])
-            ->sum('amount');
-
-        $todayExpense = (float) Transaction::where('institute_id', $instituteId)
-            ->where('type', 'expense')
-            ->whereDate('transaction_date', now()->toDateString())
-            ->sum('amount');
-
-        $totalIncome = (float) Transaction::where('institute_id', $instituteId)
-            ->where('type', 'income')->sum('amount');
-
-        $totalExpense = (float) Transaction::where('institute_id', $instituteId)
-            ->where('type', 'expense')->sum('amount');
-
-        $salaryQuery = $this->branchStaffSheetFilter(
-            SalarySheet::where('institute_id', $instituteId)
-        )
-            ->forMonth(now()->format('Y-m'));
-
-        $salaryDue = (float) (clone $salaryQuery)->where('status', SalarySheet::STATUS_DRAFT)->sum('net_salary');
-        $salaryPaid = (float) (clone $salaryQuery)->where('status', SalarySheet::STATUS_PAID)->sum('net_salary');
-        $pendingSalaryCount = (clone $salaryQuery)->where('status', SalarySheet::STATUS_DRAFT)->count();
-
-        $trend = [];
+        $this->guard(); $this->ensure();
+        $from = $request->filled('from') ? Carbon::parse($request->from)->startOfDay() : now()->startOfMonth();
+        $to = $request->filled('to') ? Carbon::parse($request->to)->endOfDay() : now()->endOfMonth();
+        $baseQ = Transaction::where('institute_id', $this->instituteId())->where('status', '!=', 'void')->whereBetween('transaction_date', [$from->toDateString(), $to->toDateString()]);
+        $income = (float) (clone $baseQ)->where('type', 'income')->sum('amount');
+        $expense = (float) (clone $baseQ)->where('type', 'expense')->sum('amount');
+        $receivables = Schema::hasTable('finance_invoices') ? (float) FinanceInvoice::where('institute_id', $this->instituteId())->whereNotIn('status', ['void', 'paid'])->sum('due_amount') : 0.0;
+        $payables = Schema::hasTable('finance_liabilities') ? (float) FinanceLiability::where('institute_id', $this->instituteId())->where('status', '!=', 'paid')->selectRaw('COALESCE(SUM(amount-paid_amount),0) as d')->value('d') : 0.0;
+        $assets = Schema::hasTable('finance_assets') ? (float) FinanceAsset::where('institute_id', $this->instituteId())->sum('current_value') : 0.0;
+        $liabilities = Schema::hasTable('finance_liabilities') ? (float) FinanceLiability::where('institute_id', $this->instituteId())->selectRaw('COALESCE(SUM(amount-paid_amount),0) as d')->value('d') : 0.0;
+        $cash = Schema::hasTable('finance_accounts') ? (float) FinanceAccount::where('institute_id', $this->instituteId())->where('type', 'cash')->sum('current_balance') : 0.0;
+        $bank = Schema::hasTable('finance_accounts') ? (float) FinanceAccount::where('institute_id', $this->instituteId())->whereIn('type', ['bank', 'mobile'])->sum('current_balance') : 0.0;
+        $recent = Transaction::where('institute_id', $this->instituteId())->latest('transaction_date')->latest('id')->limit(10)->get();
+        $recentTransactions = $recent;
+        $trend = collect();
         for ($i = 5; $i >= 0; $i--) {
-            $cursor = now()->copy()->subMonthsNoOverflow($i);
-            [$start, $end] = $this->monthRange($cursor->format('Y-m'));
-
-            $income = (float) Transaction::where('institute_id', $instituteId)
-                ->where('type', 'income')
-                ->whereBetween('transaction_date', [$start, $end])
-                ->sum('amount');
-
-            $expense = (float) Transaction::where('institute_id', $instituteId)
-                ->where('type', 'expense')
-                ->whereBetween('transaction_date', [$start, $end])
-                ->sum('amount');
-
-            $trend[] = [
-                'label' => $cursor->format('M Y'),
-                'income' => $income,
-                'expense' => $expense,
-                'net' => $income - $expense,
-            ];
+            $s = now()->subMonths($i)->startOfMonth(); $e = now()->subMonths($i)->endOfMonth();
+            $ti=(float)Transaction::where('institute_id',$this->instituteId())->where('status','!=','void')->where('type','income')->whereBetween('transaction_date',[$s->toDateString(),$e->toDateString()])->sum('amount');
+            $te=(float)Transaction::where('institute_id',$this->instituteId())->where('status','!=','void')->where('type','expense')->whereBetween('transaction_date',[$s->toDateString(),$e->toDateString()])->sum('amount');
+            $trend->push(['label'=>$s->format('M Y'),'income'=>$ti,'expense'=>$te,'net'=>$ti-$te]);
         }
-
-        $expenseByCategory = Transaction::query()
-            ->where('institute_id', $instituteId)
-            ->where('type', 'expense')
-            ->whereBetween('transaction_date', [$monthStart, $monthEnd])
-            ->selectRaw('category, SUM(amount) as total, COUNT(*) as entries')
-            ->groupBy('category')
-            ->orderByDesc('total')
-            ->limit(8)
-            ->get();
-
-        $recentTransactions = Transaction::with('student')
-            ->where('institute_id', $instituteId)
-            ->orderByDesc('transaction_date')
-            ->orderByDesc('id')
-            ->limit(8)
-            ->get();
-
-        $recentSalaries = $this->branchStaffSheetFilter(
-            SalarySheet::with('user')
-                ->where('institute_id', $instituteId)
-        )
-            ->forMonth(now()->format('Y-m'))
-            ->orderByDesc('net_salary')
-            ->limit(6)
-            ->get();
-
-        return view('accounts.dashboard', compact(
-            'monthIncome', 'monthExpense', 'todayExpense', 'totalIncome', 'totalExpense',
-            'salaryDue', 'salaryPaid', 'pendingSalaryCount', 'trend',
-            'expenseByCategory', 'recentTransactions', 'recentSalaries'
-        ));
+        $expenseBreakdown = Transaction::where('institute_id', $this->instituteId())->where('status', '!=', 'void')->where('type', 'expense')->whereBetween('transaction_date', [$from->toDateString(), $to->toDateString()])->selectRaw('category, COALESCE(SUM(amount),0) as total, COUNT(*) as entries')->groupBy('category')->orderByDesc('total')->limit(8)->get();
+        $expenseByCategory = $expenseBreakdown;
+        $monthStart = now()->startOfMonth()->toDateString(); $monthEnd = now()->endOfMonth()->toDateString();
+        $monthIncome = (float) Transaction::where('institute_id',$this->instituteId())->where('status','!=','void')->where('type','income')->whereBetween('transaction_date',[$monthStart,$monthEnd])->sum('amount');
+        $monthExpense = (float) Transaction::where('institute_id',$this->instituteId())->where('status','!=','void')->where('type','expense')->whereBetween('transaction_date',[$monthStart,$monthEnd])->sum('amount');
+        $monthNet = $monthIncome - $monthExpense;
+        $totalIncome = (float) Transaction::where('institute_id',$this->instituteId())->where('status','!=','void')->where('type','income')->sum('amount');
+        $totalExpense = (float) Transaction::where('institute_id',$this->instituteId())->where('status','!=','void')->where('type','expense')->sum('amount');
+        $allTimeNet = $totalIncome - $totalExpense;
+        $todayExpense = (float) Transaction::where('institute_id',$this->instituteId())->where('status','!=','void')->where('type','expense')->whereDate('transaction_date', now()->toDateString())->sum('amount');
+        $salaryDue = (float) SalarySheet::where('institute_id',$this->instituteId())->where('status','!=',SalarySheet::STATUS_PAID)->sum('net_salary');
+        $salaryPaid = (float) SalarySheet::where('institute_id',$this->instituteId())->where('status',SalarySheet::STATUS_PAID)->sum('net_salary');
+        $pendingSalaryCount = (int) SalarySheet::where('institute_id',$this->instituteId())->where('status','!=',SalarySheet::STATUS_PAID)->count();
+        $recentSalaries = SalarySheet::with('user')->where('institute_id',$this->instituteId())->latest('id')->limit(8)->get();
+        return view('accounts.dashboard', compact('from','to','income','expense','receivables','payables','cash','bank','assets','liabilities','recent','recentTransactions','trend','expenseBreakdown','expenseByCategory','monthIncome','monthExpense','monthNet','totalIncome','totalExpense','allTimeNet','todayExpense','salaryDue','salaryPaid','pendingSalaryCount','recentSalaries'));
     }
 
-    public function expenses(Request $request)
-    {
-        $this->guard();
+    public function income(Request $request){ $this->guard(); $this->ensure(); $items=$this->filteredTransactions($request,'income')->with(['financeAccount','student'])->latest('transaction_date')->latest('id')->paginate(20)->withQueryString(); $accounts=FinanceAccount::where('institute_id',$this->instituteId())->where('is_active',true)->orderBy('name')->get(); $categories=FinanceCategory::where('institute_id',$this->instituteId())->where('kind','income')->where('is_active',true)->orderBy('name')->get(); $taxRates=TaxRate::where('institute_id',$this->instituteId())->where('is_active',true)->orderBy('name')->get(); return view('accounts.income', compact('items','accounts','categories','taxRates')); }
+    public function storeIncome(Request $request){ $this->guard(); $this->ensure(); $data=$request->validate(['category'=>'required|string|max:255','custom_category'=>'nullable|string|max:255','amount'=>'required|numeric|min:0.01','transaction_date'=>'required|date','payment_method'=>'nullable|string|max:100','finance_account_id'=>'nullable|exists:finance_accounts,id','description'=>'nullable|string','vendor_name'=>'nullable|string|max:255','tax_rate_id'=>'nullable|exists:tax_rates,id','status'=>'nullable|in:paid,partially_paid,unpaid,approved,pending','attachment'=>'nullable|file|max:5120']); $category=$this->resolveCategory('income',$request); $path=$request->file('attachment')?$request->file('attachment')->store('finance/income','public'):null; $taxAmount=0; if(!empty($data['tax_rate_id'])){$rate=TaxRate::find($data['tax_rate_id']); $taxAmount=round(((float)$data['amount']*(float)($rate->rate??0))/100,2);} DB::transaction(function() use($data,$category,$path,$taxAmount){ $tx=Transaction::create(['institute_id'=>$this->instituteId(),'branch_id'=>$this->branchId(),'finance_account_id'=>$data['finance_account_id']??null,'type'=>'income','category'=>$category,'amount'=>$data['amount'],'transaction_date'=>$data['transaction_date'],'receipt_number'=>'RCP-'.strtoupper(uniqid()),'payment_method'=>$data['payment_method']??null,'description'=>$data['description']??null,'status'=>$data['status']??'approved','vendor_name'=>$data['vendor_name']??null,'attachment_path'=>$path,'tax_rate_id'=>$data['tax_rate_id']??null,'tax_amount'=>$taxAmount,'paid_amount'=>in_array(($data['status']??'approved'),['paid','approved'],true)?$data['amount']:0,'due_amount'=>in_array(($data['status']??'approved'),['paid','approved'],true)?0:$data['amount'],'approved_by'=>Auth::id(),'approved_at'=>now(),'created_by'=>Auth::id(),'updated_by'=>Auth::id()]); if(Schema::hasTable('journal_entries') && $tx->status!=='pending') $this->accounting->postTransaction($tx); $this->audit($tx,'income_created',null,$tx->toArray()); }); return back()->with('success','Income recorded successfully.'); }
+    public function updateIncome(Request $request, Transaction $transaction){ $this->guard(); abort_if($transaction->institute_id!==$this->instituteId(),403); $data=$request->validate(['category'=>'required|string|max:255','amount'=>'required|numeric|min:0.01','transaction_date'=>'required|date','payment_method'=>'nullable|string|max:100','finance_account_id'=>'nullable|exists:finance_accounts,id','description'=>'nullable|string','vendor_name'=>'nullable|string|max:255','status'=>'nullable|in:paid,partially_paid,unpaid,approved,pending','attachment'=>'nullable|file|max:5120']); $old=$transaction->toArray(); if($request->file('attachment')) $data['attachment_path']=$request->file('attachment')->store('finance/income','public'); $data['updated_by']=Auth::id(); $transaction->update($data); $this->audit($transaction,'income_updated',$old,$transaction->fresh()->toArray()); return back()->with('success','Income updated.'); }
+    public function destroyIncome(Transaction $transaction){ $this->guard(); abort_if($transaction->institute_id!==$this->instituteId(),403); if($transaction->journal_entry_id){$entry=JournalEntry::find($transaction->journal_entry_id); if($entry) $this->accounting->reverse($entry,'Income voided');} $old=$transaction->toArray(); $transaction->update(['status'=>'void','voided_at'=>now(),'voided_by'=>Auth::id(),'void_reason'=>'Voided by user']); $this->audit($transaction,'income_voided',$old,$transaction->fresh()->toArray()); return back()->with('success','Income voided/reversed.'); }
+    public function exportIncome(Request $request){ $this->guard(); $rows=$this->filteredTransactions($request,'income')->latest('transaction_date')->get(); return response()->streamDownload(function() use($rows){$h=fopen('php://output','w'); fputcsv($h,['Date','Category','Amount','Status','Method','Vendor','Receipt','Description']); foreach($rows as $r){ fputcsv($h,[optional($r->transaction_date)->format('Y-m-d'),$r->category,$r->amount,$r->status,$r->payment_method,$r->vendor_name,$r->receipt_number,$r->description]); } fclose($h);}, 'income-export.csv'); }
 
-        $instituteId = $this->instituteId();
-
-        $query = Transaction::query()
-            ->where('institute_id', $instituteId)
-            ->where('type', 'expense')
-            ->when($request->filled('date_from'), fn ($q) => $q->whereDate('transaction_date', '>=', $request->date_from))
-            ->when($request->filled('date_to'), fn ($q) => $q->whereDate('transaction_date', '<=', $request->date_to))
-            ->when($request->filled('category'), fn ($q) => $q->where('category', $request->category))
-            ->when($request->filled('q'), fn ($q) => $q->where(function ($sub) use ($request) {
-                $sub->where('description', 'ilike', '%'.$request->q.'%')
-                    ->orWhere('category', 'ilike', '%'.$request->q.'%');
-            }));
-
-        $filteredTotal = (float) (clone $query)->sum('amount');
-        $filteredCount = (clone $query)->count();
-
-        $expenses = $query->orderByDesc('transaction_date')
-            ->orderByDesc('id')
-            ->paginate(20);
-
-        $todayTotal = (float) Transaction::where('institute_id', $instituteId)
-            ->where('type', 'expense')
-            ->whereDate('transaction_date', now()->toDateString())
-            ->sum('amount');
-
-        [$monthStart, $monthEnd] = $this->monthRange(now()->format('Y-m'));
-
-        $monthTotal = (float) Transaction::where('institute_id', $instituteId)
-            ->where('type', 'expense')
-            ->whereBetween('transaction_date', [$monthStart, $monthEnd])
-            ->sum('amount');
-
-        $categories = collect(config('accounts.expense_categories', []))
-            ->merge(Transaction::where('institute_id', $instituteId)
-                ->where('type', 'expense')
-                ->distinct()
-                ->pluck('category'))
-            ->filter()
-            ->unique()
-            ->sort()
-            ->values();
-
-        return view('accounts.expenses', compact(
-            'expenses', 'filteredTotal', 'filteredCount', 'todayTotal', 'monthTotal', 'categories'
-        ));
+    public function expenses(Request $request){ $this->guard(); $this->ensure();
+        $items=$this->filteredTransactions($request,'expense')->with(['financeAccount'])->latest('transaction_date')->latest('id')->paginate(20)->withQueryString();
+        $expenses=$items;
+        $accounts=FinanceAccount::where('institute_id',$this->instituteId())->where('is_active',true)->orderBy('name')->get();
+        $categories=FinanceCategory::where('institute_id',$this->instituteId())->where('kind','expense')->where('is_active',true)->orderBy('name')->pluck('name');
+        if ($categories->isEmpty()) $categories = collect(config('accounts.expense_categories', []));
+        $taxRates=TaxRate::where('institute_id',$this->instituteId())->where('is_active',true)->orderBy('name')->get();
+        $todayTotal=(float)Transaction::where('institute_id',$this->instituteId())->where('status','!=','void')->where('type','expense')->whereDate('transaction_date',now()->toDateString())->sum('amount');
+        $monthTotal=(float)Transaction::where('institute_id',$this->instituteId())->where('status','!=','void')->where('type','expense')->whereBetween('transaction_date',[now()->startOfMonth()->toDateString(),now()->endOfMonth()->toDateString()])->sum('amount');
+        $filteredTotal=(float)$this->filteredTransactions($request,'expense')->where('status','!=','void')->sum('amount');
+        $filteredCount=(int)$this->filteredTransactions($request,'expense')->count();
+        return view('accounts.expenses', compact('items','expenses','accounts','categories','taxRates','todayTotal','monthTotal','filteredTotal','filteredCount'));
     }
+    public function storeExpense(Request $request){ $this->guard(); $this->ensure(); $data=$request->validate(['category'=>'required|string|max:255','custom_category'=>'nullable|string|max:255','amount'=>'required|numeric|min:0.01','transaction_date'=>'required|date','payment_method'=>'nullable|string|max:100','finance_account_id'=>'nullable|exists:finance_accounts,id','description'=>'nullable|string','vendor_name'=>'nullable|string|max:255','tax_rate_id'=>'nullable|exists:tax_rates,id','status'=>'nullable|in:approved,pending,rejected,paid','attachment'=>'nullable|file|max:5120']); $category=$this->resolveCategory('expense',$request); $path=$request->file('attachment')?$request->file('attachment')->store('finance/expenses','public'):null; $taxAmount=0; if(!empty($data['tax_rate_id'])){$rate=TaxRate::find($data['tax_rate_id']); $taxAmount=round(((float)$data['amount']*(float)($rate->rate??0))/100,2);} DB::transaction(function() use($data,$category,$path,$taxAmount){ $tx=Transaction::create(['institute_id'=>$this->instituteId(),'branch_id'=>$this->branchId(),'finance_account_id'=>$data['finance_account_id']??null,'type'=>'expense','category'=>$category,'amount'=>$data['amount'],'transaction_date'=>$data['transaction_date'],'payment_method'=>$data['payment_method']??null,'description'=>$data['description']??null,'status'=>$data['status']??'approved','vendor_name'=>$data['vendor_name']??null,'attachment_path'=>$path,'tax_rate_id'=>$data['tax_rate_id']??null,'tax_amount'=>$taxAmount,'paid_amount'=>in_array(($data['status']??'approved'),['paid','approved'],true)?$data['amount']:0,'due_amount'=>in_array(($data['status']??'approved'),['paid','approved'],true)?0:$data['amount'],'approved_by'=>Auth::id(),'approved_at'=>now(),'created_by'=>Auth::id(),'updated_by'=>Auth::id()]); if(Schema::hasTable('journal_entries') && in_array($tx->status,['approved','paid'],true)) $this->accounting->postTransaction($tx); $this->audit($tx,'expense_created',null,$tx->toArray()); }); return back()->with('success','Expense recorded successfully.'); }
+    public function updateExpense(Request $request, Transaction $transaction){ $this->guard(); abort_if($transaction->institute_id!==$this->instituteId(),403); $data=$request->validate(['category'=>'required|string|max:255','amount'=>'required|numeric|min:0.01','transaction_date'=>'required|date','payment_method'=>'nullable|string|max:100','finance_account_id'=>'nullable|exists:finance_accounts,id','description'=>'nullable|string','vendor_name'=>'nullable|string|max:255','status'=>'nullable|in:approved,pending,rejected,paid','attachment'=>'nullable|file|max:5120']); $old=$transaction->toArray(); if($request->file('attachment')) $data['attachment_path']=$request->file('attachment')->store('finance/expenses','public'); $data['updated_by']=Auth::id(); $transaction->update($data); $this->audit($transaction,'expense_updated',$old,$transaction->fresh()->toArray()); return back()->with('success','Expense updated.'); }
+    public function destroyExpense(Transaction $transaction){ $this->guard(); abort_if($transaction->institute_id!==$this->instituteId(),403); if($transaction->journal_entry_id){$entry=JournalEntry::find($transaction->journal_entry_id); if($entry) $this->accounting->reverse($entry,'Expense voided');} $old=$transaction->toArray(); $transaction->update(['status'=>'void','voided_at'=>now(),'voided_by'=>Auth::id(),'void_reason'=>'Voided by user']); $this->audit($transaction,'expense_voided',$old,$transaction->fresh()->toArray()); return back()->with('success','Expense voided/reversed.'); }
+    public function exportExpenses(Request $request){ $this->guard(); $rows=$this->filteredTransactions($request,'expense')->latest('transaction_date')->get(); return response()->streamDownload(function() use($rows){$h=fopen('php://output','w'); fputcsv($h,['Date','Category','Amount','Status','Method','Vendor','Description']); foreach($rows as $r){ fputcsv($h,[optional($r->transaction_date)->format('Y-m-d'),$r->category,$r->amount,$r->status,$r->payment_method,$r->vendor_name,$r->description]); } fclose($h);}, 'expenses-export.csv'); }
 
-    public function storeExpense(Request $request)
-    {
-        $this->guard();
+    public function categories(){ $this->guard(); $this->ensure(); $categories=FinanceCategory::where('institute_id',$this->instituteId())->orderBy('kind')->orderBy('name')->get(); return view('accounts.categories', compact('categories')); }
+    public function storeCategory(Request $request){ $this->guard(); $this->ensure(); $data=$request->validate(['kind'=>'required|in:income,expense','name'=>'required|string|max:100']); FinanceCategory::firstOrCreate(['institute_id'=>$this->instituteId(),'kind'=>$data['kind'],'name'=>$data['name']],['branch_id'=>$this->branchId(),'is_active'=>true]); return back()->with('success','Category saved.'); }
+    public function updateCategory(Request $request, FinanceCategory $category){ $this->guard(); abort_if($category->institute_id!==$this->instituteId(),403); $data=$request->validate(['name'=>'required|string|max:100','is_active'=>'nullable|boolean']); $category->update(['name'=>$data['name'],'is_active'=>$request->boolean('is_active',true)]); return back()->with('success','Category updated.'); }
+    public function destroyCategory(FinanceCategory $category){ $this->guard(); abort_if($category->institute_id!==$this->instituteId(),403); if($category->is_system) return back()->with('error','System category cannot be deleted.'); $category->delete(); return back()->with('success','Category deleted.'); }
 
-        $data = $request->validate([
-            'category' => ['required', 'string', 'max:255'],
-            'custom_category' => ['nullable', 'string', 'max:255'],
-            'amount' => ['required', 'numeric', 'min:0.01'],
-            'transaction_date' => ['required', 'date'],
-            'payment_method' => ['nullable', 'string', 'max:100'],
-            'description' => ['nullable', 'string', 'max:1000'],
-        ]);
+    public function financeAccounts(){ $this->guard(); $this->ensure(); $accounts=FinanceAccount::where('institute_id',$this->instituteId())->orderBy('name')->get(); $transfers=FinanceTransfer::where('institute_id',$this->instituteId())->latest('transfer_date')->limit(20)->get(); return view('accounts.finance-accounts', compact('accounts','transfers')); }
+    public function storeFinanceAccount(Request $request){ $this->guard(); $this->ensure(); $data=$request->validate(['name'=>'required|string|max:150','type'=>'required|in:cash,bank,mobile','bank_name'=>'nullable|string|max:150','account_number'=>'nullable|string|max:100','opening_balance'=>'nullable|numeric|min:0']); $coaCode=$data['type']==='cash'?'1000':'1100'; FinanceAccount::create(['institute_id'=>$this->instituteId(),'branch_id'=>$this->branchId(),'coa_account_id'=>$this->accounting->accountId($this->instituteId(),$coaCode),'name'=>$data['name'],'type'=>$data['type'],'bank_name'=>$data['bank_name']??null,'account_number'=>$data['account_number']??null,'opening_balance'=>$data['opening_balance']??0,'current_balance'=>$data['opening_balance']??0,'is_active'=>true,'created_by'=>Auth::id()]); return back()->with('success','Account created.'); }
+    public function updateFinanceAccount(Request $request, FinanceAccount $financeAccount){ $this->guard(); abort_if($financeAccount->institute_id!==$this->instituteId(),403); $data=$request->validate(['name'=>'required|string|max:150','bank_name'=>'nullable|string|max:150','account_number'=>'nullable|string|max:100','is_active'=>'nullable|boolean']); $financeAccount->update(['name'=>$data['name'],'bank_name'=>$data['bank_name']??null,'account_number'=>$data['account_number']??null,'is_active'=>$request->boolean('is_active',true)]); return back()->with('success','Account updated.'); }
+    public function transferFunds(Request $request){ $this->guard(); $this->ensure(); $data=$request->validate(['from_account_id'=>'required|different:to_account_id|exists:finance_accounts,id','to_account_id'=>'required|exists:finance_accounts,id','amount'=>'required|numeric|min:0.01','transfer_date'=>'required|date','reference'=>'nullable|string|max:100','description'=>'nullable|string']); $from=FinanceAccount::where('institute_id',$this->instituteId())->findOrFail($data['from_account_id']); $to=FinanceAccount::where('institute_id',$this->instituteId())->findOrFail($data['to_account_id']); DB::transaction(function() use($data,$from,$to){ $entry=$this->accounting->postTransfer($from,$to,(float)$data['amount'],['institute_id'=>$this->instituteId(),'branch_id'=>$this->branchId(),'entry_date'=>$data['transfer_date'],'reference'=>$data['reference']??null,'description'=>$data['description']??'Fund transfer','source_type'=>FinanceTransfer::class]); $transfer=FinanceTransfer::create(['institute_id'=>$this->instituteId(),'branch_id'=>$this->branchId(),'from_account_id'=>$from->id,'to_account_id'=>$to->id,'amount'=>$data['amount'],'transfer_date'=>$data['transfer_date'],'reference'=>$data['reference']??null,'description'=>$data['description']??null,'status'=>'approved','created_by'=>Auth::id(),'approved_by'=>Auth::id(),'journal_entry_id'=>$entry->id]); $entry->update(['source_id'=>$transfer->id]); $this->audit($transfer,'transfer_created',null,$transfer->toArray()); }); return back()->with('success','Transfer completed. Transfers are not counted as income/expense.'); }
 
-        $category = $data['category'];
-        if (in_array($category, ['Others', 'Other Expense'], true) && filled($data['custom_category'] ?? null)) {
-            $category = trim($data['custom_category']);
-        }
+    public function invoices(Request $request){ $this->guard(); $this->ensure(); $invoices=FinanceInvoice::where('institute_id',$this->instituteId())->latest('invoice_date')->paginate(20); $accounts=FinanceAccount::where('institute_id',$this->instituteId())->where('is_active',true)->orderBy('name')->get(); $taxRates=TaxRate::where('institute_id',$this->instituteId())->where('is_active',true)->orderBy('name')->get(); return view('accounts.invoices', compact('invoices','accounts','taxRates')); }
+    public function storeInvoice(Request $request){ $this->guard(); $this->ensure(); $data=$request->validate(['customer_name'=>'required|string|max:255','customer_email'=>'nullable|email','customer_phone'=>'nullable|string|max:50','customer_address'=>'nullable|string','invoice_date'=>'required|date','due_date'=>'nullable|date','notes'=>'nullable|string','terms'=>'nullable|string','discount_amount'=>'nullable|numeric|min:0','items'=>'required|array|min:1','items.*.description'=>'required|string|max:255','items.*.quantity'=>'required|numeric|min:0.01','items.*.unit_price'=>'required|numeric|min:0','items.*.tax_rate_id'=>'nullable|exists:tax_rates,id']); DB::transaction(function() use($data){ $subtotal=0;$tax=0;$items=[]; foreach($data['items'] as $i){ $line=round(((float)$i['quantity'])*((float)$i['unit_price']),2); $lineTax=0; if(!empty($i['tax_rate_id'])){$r=TaxRate::find($i['tax_rate_id']); $lineTax=round($line*((float)($r->rate??0))/100,2);} $subtotal+=$line; $tax+=$lineTax; $items[]=['description'=>$i['description'],'quantity'=>$i['quantity'],'unit_price'=>$i['unit_price'],'tax_rate_id'=>$i['tax_rate_id']??null,'tax_amount'=>$lineTax,'line_total'=>round($line+$lineTax,2)]; } $discount=round((float)($data['discount_amount']??0),2); $total=round(max(0,$subtotal+$tax-$discount),2); $inv=FinanceInvoice::create(['institute_id'=>$this->instituteId(),'branch_id'=>$this->branchId(),'invoice_no'=>'INV-'.now()->format('Ymd').'-'.strtoupper(substr(uniqid(),-5)),'customer_type'=>'external','customer_name'=>$data['customer_name'],'customer_email'=>$data['customer_email']??null,'customer_phone'=>$data['customer_phone']??null,'customer_address'=>$data['customer_address']??null,'invoice_date'=>$data['invoice_date'],'due_date'=>$data['due_date']??null,'subtotal'=>$subtotal,'discount_amount'=>$discount,'tax_amount'=>$tax,'total_amount'=>$total,'paid_amount'=>0,'due_amount'=>$total,'status'=>'unpaid','notes'=>$data['notes']??null,'terms'=>$data['terms']??null,'created_by'=>Auth::id()]); foreach($items as $it) $inv->items()->create($it); $entry=$this->accounting->post(['institute_id'=>$this->instituteId(),'branch_id'=>$this->branchId(),'entry_date'=>$data['invoice_date'],'source_type'=>FinanceInvoice::class,'source_id'=>$inv->id,'reference'=>$inv->invoice_no,'description'=>'Invoice issued'],[['account_id'=>$this->accounting->accountId($this->instituteId(),'1200'),'debit'=>$total,'credit'=>0],['account_id'=>$this->accounting->accountId($this->instituteId(),'4100'),'debit'=>0,'credit'=>$total]]); $inv->update(['journal_entry_id'=>$entry->id]); $this->audit($inv,'invoice_created',null,$inv->toArray()); }); return back()->with('success','Invoice created.'); }
+    public function showInvoice(FinanceInvoice $invoice){ $this->guard(); abort_if($invoice->institute_id!==$this->instituteId(),403); $invoice->load('items','payments'); $accounts=FinanceAccount::where('institute_id',$this->instituteId())->where('is_active',true)->get(); return view('accounts.invoice-show', compact('invoice','accounts')); }
+    public function storeInvoicePayment(Request $request, FinanceInvoice $invoice){ $this->guard(); abort_if($invoice->institute_id!==$this->instituteId(),403); $data=$request->validate(['finance_account_id'=>'nullable|exists:finance_accounts,id','payment_date'=>'required|date','amount'=>'required|numeric|min:0.01','payment_method'=>'nullable|string|max:100','reference'=>'nullable|string|max:100']); DB::transaction(function() use($data,$invoice){ $amount=min((float)$data['amount'],(float)$invoice->due_amount); $cashCoa=$this->accounting->accountId($this->instituteId(),'1000'); if(!empty($data['finance_account_id'])){$fa=FinanceAccount::find($data['finance_account_id']); if($fa && $fa->coa_account_id) $cashCoa=$fa->coa_account_id;} $entry=$this->accounting->post(['institute_id'=>$this->instituteId(),'branch_id'=>$this->branchId(),'entry_date'=>$data['payment_date'],'source_type'=>FinanceInvoice::class,'source_id'=>$invoice->id,'reference'=>$invoice->invoice_no,'description'=>'Invoice payment'],[['account_id'=>$cashCoa,'finance_account_id'=>$data['finance_account_id']??null,'debit'=>$amount,'credit'=>0],['account_id'=>$this->accounting->accountId($this->instituteId(),'1200'),'debit'=>0,'credit'=>$amount]]); FinanceInvoicePayment::create(['institute_id'=>$this->instituteId(),'branch_id'=>$this->branchId(),'invoice_id'=>$invoice->id,'finance_account_id'=>$data['finance_account_id']??null,'payment_date'=>$data['payment_date'],'amount'=>$amount,'payment_method'=>$data['payment_method']??null,'reference'=>$data['reference']??null,'receipt_no'=>'RCPT-'.strtoupper(uniqid()),'created_by'=>Auth::id(),'journal_entry_id'=>$entry->id]); $invoice->paid_amount=round((float)$invoice->paid_amount+$amount,2); $invoice->due_amount=round(max(0,(float)$invoice->total_amount-(float)$invoice->paid_amount),2); $invoice->status=$invoice->due_amount<=0?'paid':'partial'; $invoice->save(); $this->audit($invoice,'invoice_payment',null,['amount'=>$amount]); }); return back()->with('success','Invoice payment recorded.'); }
+    public function voidInvoice(FinanceInvoice $invoice){ $this->guard(); abort_if($invoice->institute_id!==$this->instituteId(),403); if($invoice->journal_entry_id){$entry=JournalEntry::find($invoice->journal_entry_id); if($entry && $entry->status!=='reversed') $this->accounting->reverse($entry,'Invoice voided');} $invoice->update(['status'=>'void']); $this->audit($invoice,'invoice_voided',null,$invoice->toArray()); return back()->with('success','Invoice voided.'); }
 
-        Transaction::create([
-            'institute_id' => $this->instituteId(),
-            'branch_id' => BranchContext::current(Auth::user())?->id,
-            'type' => 'expense',
-            'category' => $category,
-            'amount' => $data['amount'],
-            'transaction_date' => $data['transaction_date'],
-            'payment_method' => $data['payment_method'] ?? null,
-            'description' => $data['description'] ?? null,
-        ]);
-
-        return redirect()->route('accounts.expenses')
-            ->with('success', 'Daily expense recorded successfully.');
+    public function salaries(Request $request){ $this->guard(); $this->ensure(); $month=$this->normalizeMonth($request->query('month'));
+        $employees=User::where('institute_id',$this->instituteId())->where('role','!=','student')->orderBy('name')->get();
+        $staff=$employees;
+        $sheets=SalarySheet::with('user')->where('institute_id',$this->instituteId())->where('month',$month)->orderByDesc('id')->get();
+        $accounts=FinanceAccount::where('institute_id',$this->instituteId())->where('is_active',true)->orderBy('name')->get();
+        $months=[]; for($i=0;$i<12;$i++){ $months[] = now()->subMonths($i)->format('Y-m'); }
+        $summary=['total'=>$sheets->sum('net_salary'),'paid'=>$sheets->where('status','paid')->sum('net_salary'),'due'=>$sheets->where('status','!=','paid')->sum('net_salary'),'count'=>$sheets->count()];
+        $existing=$sheets->keyBy('user_id');
+        $lastBasics=SalarySheet::where('institute_id',$this->instituteId())->where('month','!=',$month)->get()->groupBy('user_id')->map(fn($g)=>optional($g->sortByDesc('month')->first())->basic_salary);
+        return view('accounts.salaries', compact('month','employees','staff','sheets','accounts','months','summary','existing','lastBasics'));
     }
+    public function generateSalaries(Request $request){ $this->guard(); $data=$request->validate(['month'=>'required|regex:/^\d{4}-(0[1-9]|1[0-2])$/']); $users=User::where('institute_id',$this->instituteId())->where('role','!=','student')->get(); foreach($users as $u){ SalarySheet::firstOrCreate(['institute_id'=>$this->instituteId(),'user_id'=>$u->id,'month'=>$data['month']], ['basic_salary'=>$u->monthly_salary ?? 0,'allowance'=>0,'bonus'=>0,'overtime'=>0,'advance_salary'=>0,'deduction'=>0,'status'=>SalarySheet::STATUS_DRAFT]); } return back()->with('success','Salary sheet generated.'); }
+    public function payAllSalaries(Request $request){ $this->guard(); $month=$this->normalizeMonth($request->input('month')); $sheets=SalarySheet::where('institute_id',$this->instituteId())->where('month',$month)->where('status','!=',SalarySheet::STATUS_PAID)->get(); foreach($sheets as $s){ if(!$s->isPaid()){ $s->update(['status'=>SalarySheet::STATUS_PAID,'paid_on'=>now()->toDateString(),'payment_method'=>$request->input('payment_method','Cash'),'finance_account_id'=>$request->input('finance_account_id'),'slip_number'=>$s->slip_number ?: 'SLIP-'.strtoupper(uniqid()),'approved_by'=>Auth::id(),'approved_at'=>now()]); $tx=Transaction::create(['institute_id'=>$this->instituteId(),'branch_id'=>$this->branchId(),'finance_account_id'=>$s->finance_account_id,'type'=>'expense','category'=>config('accounts.salary_expense_category','Salary'),'amount'=>$s->net_salary,'transaction_date'=>$s->paid_on,'payment_method'=>$s->payment_method,'description'=>'Salary payment for '.$s->month.' - '.($s->user?->name ?? 'Employee'),'status'=>'approved','created_by'=>Auth::id(),'updated_by'=>Auth::id(),'approved_by'=>Auth::id(),'approved_at'=>now(),'source_type'=>SalarySheet::class,'source_id'=>$s->id]); if(Schema::hasTable('journal_entries')) $this->accounting->postTransaction($tx); $s->update(['transaction_id'=>$tx->id,'journal_entry_id'=>$tx->journal_entry_id]); $this->audit($s,'salary_paid',null,$s->toArray()); } } return back()->with('success','Bulk salary payment processed.'); }
+    public function updateSalary(Request $request, SalarySheet $salarySheet){ $this->guard(); abort_if($salarySheet->institute_id!==$this->instituteId(),403); $data=$request->validate(['basic_salary'=>'required|numeric|min:0','allowance'=>'nullable|numeric|min:0','bonus'=>'nullable|numeric|min:0','overtime'=>'nullable|numeric|min:0','advance_salary'=>'nullable|numeric|min:0','deduction'=>'nullable|numeric|min:0','notes'=>'nullable|string']); $salarySheet->update($data+['bonus'=>$data['bonus']??0,'overtime'=>$data['overtime']??0,'advance_salary'=>$data['advance_salary']??0,'deduction'=>$data['deduction']??0]); return back()->with('success','Salary updated.'); }
+    public function paySalary(Request $request, SalarySheet $salarySheet){ $this->guard(); abort_if($salarySheet->institute_id!==$this->instituteId(),403); $this->ensure(); if($salarySheet->isPaid()) return back()->with('success','Already paid.'); DB::transaction(function() use($request,$salarySheet){ $salarySheet->update(['status'=>SalarySheet::STATUS_PAID,'paid_on'=>now()->toDateString(),'payment_method'=>$request->input('payment_method','Cash'),'finance_account_id'=>$request->input('finance_account_id'),'slip_number'=>$salarySheet->slip_number ?: 'SLIP-'.strtoupper(uniqid()),'approved_by'=>Auth::id(),'approved_at'=>now()]); $tx=Transaction::create(['institute_id'=>$this->instituteId(),'branch_id'=>$this->branchId(),'finance_account_id'=>$salarySheet->finance_account_id,'type'=>'expense','category'=>config('accounts.salary_expense_category','Salary'),'amount'=>$salarySheet->net_salary,'transaction_date'=>$salarySheet->paid_on,'payment_method'=>$salarySheet->payment_method,'description'=>'Salary payment for '.$salarySheet->month.' - '.($salarySheet->user?->name ?? 'Employee'),'status'=>'approved','created_by'=>Auth::id(),'updated_by'=>Auth::id(),'approved_by'=>Auth::id(),'approved_at'=>now(),'source_type'=>SalarySheet::class,'source_id'=>$salarySheet->id]); if(Schema::hasTable('journal_entries')) $this->accounting->postTransaction($tx); $salarySheet->update(['transaction_id'=>$tx->id,'journal_entry_id'=>$tx->journal_entry_id]); $this->audit($salarySheet,'salary_paid',null,$salarySheet->toArray()); }); return back()->with('success','Salary marked paid.'); }
+    public function unpaySalary(SalarySheet $salarySheet){ $this->guard(); abort_if($salarySheet->institute_id!==$this->instituteId(),403); if($salarySheet->transaction_id){ $tx=Transaction::find($salarySheet->transaction_id); if($tx){ if($tx->journal_entry_id){ $e=JournalEntry::find($tx->journal_entry_id); if($e) $this->accounting->reverse($e,'Salary unpay'); } $tx->update(['status'=>'void','voided_at'=>now(),'voided_by'=>Auth::id(),'void_reason'=>'Salary reverted']); } } $salarySheet->update(['status'=>SalarySheet::STATUS_DRAFT,'paid_on'=>null]); return back()->with('success','Salary reverted.'); }
+    public function destroySalary(SalarySheet $salarySheet){ $this->guard(); abort_if($salarySheet->institute_id!==$this->instituteId(),403); if($salarySheet->isPaid()) return back()->with('error','Cannot delete paid salary; revert first.'); $salarySheet->delete(); return back()->with('success','Salary sheet deleted.'); }
+    public function salarySlip(SalarySheet $salarySheet){ $this->guard(); abort_if($salarySheet->institute_id!==$this->instituteId(),403); $salarySheet->load('user','financeAccount'); return view('accounts.salary-slip', compact('salarySheet')); }
 
-    public function updateExpense(Request $request, Transaction $transaction)
-    {
-        $this->guard();
-        $this->assertBranchContext($transaction);
-        abort_if($transaction->type !== 'expense', 404);
-
-        $data = $request->validate([
-            'category' => ['required', 'string', 'max:255'],
-            'custom_category' => ['nullable', 'string', 'max:255'],
-            'amount' => ['required', 'numeric', 'min:0.01'],
-            'transaction_date' => ['required', 'date'],
-            'payment_method' => ['nullable', 'string', 'max:100'],
-            'description' => ['nullable', 'string', 'max:1000'],
-        ]);
-
-        $category = $data['category'];
-        if (in_array($category, ['Others', 'Other Expense'], true) && filled($data['custom_category'] ?? null)) {
-            $category = trim($data['custom_category']);
-        }
-
-        $transaction->update([
-            'category' => $category,
-            'amount' => $data['amount'],
-            'transaction_date' => $data['transaction_date'],
-            'payment_method' => $data['payment_method'] ?? null,
-            'description' => $data['description'] ?? null,
-        ]);
-
-        return redirect()->route('accounts.expenses')
-            ->with('success', 'Expense updated successfully.');
+    public function profitLoss(Request $request){ $this->guard(); $from=$request->filled('from')?Carbon::parse($request->from):now()->startOfMonth(); $to=$request->filled('to')?Carbon::parse($request->to):now()->endOfMonth();
+        $rows=Transaction::where('institute_id',$this->instituteId())->where('status','!=','void')->whereBetween('transaction_date',[$from->toDateString(),$to->toDateString()])->get();
+        $incomeRows=$rows->where('type','income')->groupBy('category')->map(fn($g,$k)=> (object)['category'=>$k,'total'=>$g->sum('amount')])->values();
+        $expenseRows=$rows->where('type','expense')->groupBy('category')->map(fn($g,$k)=> (object)['category'=>$k,'total'=>$g->sum('amount')])->values();
+        $income=$incomeRows->pluck('total','category'); $expense=$expenseRows->pluck('total','category');
+        $incomeTotal=(float)$incomeRows->sum('total'); $expenseTotal=(float)$expenseRows->sum('total');
+        $net=$incomeTotal-$expenseTotal; $margin=$incomeTotal>0?round(($net/$incomeTotal)*100,2):0;
+        $monthly = collect();
+        $cursor=$from->copy()->startOfMonth(); $end=$to->copy()->startOfMonth();
+        while($cursor <= $end){ $ms=$cursor->toDateString(); $me=$cursor->copy()->endOfMonth()->toDateString();
+            $mi=(float)Transaction::where('institute_id',$this->instituteId())->where('status','!=','void')->where('type','income')->whereBetween('transaction_date',[$ms,$me])->sum('amount');
+            $mx=(float)Transaction::where('institute_id',$this->instituteId())->where('status','!=','void')->where('type','expense')->whereBetween('transaction_date',[$ms,$me])->sum('amount');
+            $monthly->push((object)['label'=>$cursor->format('M Y'),'income'=>$mi,'expense'=>$mx,'net'=>$mi-$mx]); $cursor->addMonth(); }
+        $period=$from->format('d M Y').' - '.$to->format('d M Y');
+        return view('accounts.profit-loss', compact('from','to','income','expense','incomeRows','expenseRows','incomeTotal','expenseTotal','net','margin','monthly','period'));
     }
-
-    public function destroyExpense(Transaction $transaction)
-    {
-        $this->guard();
-        $this->assertBranchContext($transaction);
-        abort_if($transaction->type !== 'expense', 404);
-
-        $transaction->delete();
-
-        return redirect()->route('accounts.expenses')
-            ->with('success', 'Expense deleted successfully.');
-    }
-
-    public function salaries(Request $request)
-    {
-        $this->guard();
-
-        $instituteId = $this->instituteId();
-        $month = $this->normalizeMonth($request->input('month'));
-
-        $sheets = $this->branchStaffSheetFilter(
-            SalarySheet::with(['user', 'transaction'])
-                ->where('institute_id', $instituteId)
-        )
-            ->forMonth($month)
-            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status))
-            ->get()
-            ->sortBy(fn (SalarySheet $sheet) => strtolower($sheet->user?->name ?? ''))
-            ->values();
-
-        $staff = $this->staffQuery()->get();
-        $existing = $sheets->keyBy('user_id');
-
-        $lastBasics = $this->branchStaffSheetFilter(
-            SalarySheet::where('institute_id', $instituteId)
-        )
-            ->orderByDesc('month')
-            ->get(['user_id', 'basic_salary'])
-            ->groupBy('user_id')
-            ->map(fn ($rows) => (float) $rows->first()->basic_salary);
-
-        $summary = [
-            'count' => $sheets->count(),
-            'total' => (float) $sheets->sum('net_salary'),
-            'paid' => (float) $sheets->where('status', SalarySheet::STATUS_PAID)->sum('net_salary'),
-            'paid_count' => $sheets->where('status', SalarySheet::STATUS_PAID)->count(),
-            'due' => (float) $sheets->where('status', SalarySheet::STATUS_DRAFT)->sum('net_salary'),
-            'due_count' => $sheets->where('status', SalarySheet::STATUS_DRAFT)->count(),
-        ];
-
-        $months = collect(range(0, 11))
-            ->map(fn ($i) => now()->copy()->subMonthsNoOverflow($i)->format('Y-m'));
-
-        return view('accounts.salaries', compact(
-            'month', 'sheets', 'staff', 'existing', 'lastBasics', 'summary', 'months'
-        ));
-    }
-
-    public function generateSalaries(Request $request)
-    {
-        $this->guard();
-
-        $data = $request->validate([
-            'month' => ['required', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/'],
-            'basics' => ['nullable', 'array'],
-            'basics.*' => ['nullable', 'numeric', 'min:0'],
-            'allowances' => ['nullable', 'array'],
-            'allowances.*' => ['nullable', 'numeric', 'min:0'],
-            'deductions' => ['nullable', 'array'],
-            'deductions.*' => ['nullable', 'numeric', 'min:0'],
-        ]);
-
-        $month = $data['month'];
-        $instituteId = $this->instituteId();
-        $staff = $this->staffQuery()->get();
-
-        $created = 0;
-        $updated = 0;
-        $skipped = 0;
-
-        DB::transaction(function () use ($staff, $data, $month, $instituteId, &$created, &$updated, &$skipped) {
-            foreach ($staff as $user) {
-                $sheet = SalarySheet::firstOrNew([
-                    'institute_id' => $instituteId,
-                    'user_id' => $user->id,
-                    'month' => $month,
-                ]);
-
-                if ($sheet->exists && $sheet->status === SalarySheet::STATUS_PAID) {
-                    $skipped++;
-
-                    continue;
-                }
-
-                $exists = $sheet->exists;
-
-                $fallbackBasic = (float) ($sheet->basic_salary ?: $user->monthly_salary ?: 0);
-                $basic = $this->numericInput($data['basics'][$user->id] ?? null, $fallbackBasic);
-                $allowance = $this->numericInput($data['allowances'][$user->id] ?? null, (float) $sheet->allowance);
-                $deduction = $this->numericInput($data['deductions'][$user->id] ?? null, (float) $sheet->deduction);
-
-                $sheet->fill([
-                    'basic_salary' => $basic,
-                    'allowance' => $allowance,
-                    'deduction' => $deduction,
-                    'status' => SalarySheet::STATUS_DRAFT,
-                ])->save();
-
-                if ($basic > 0 && (float) $user->monthly_salary !== $basic) {
-                    $user->forceFill(['monthly_salary' => $basic])->save();
-                }
-
-                $exists ? $updated++ : $created++;
-            }
-        });
-
-        return redirect()->route('ui.set', ['accounts.salaries', 'month:'.$month])
-            ->with('success', "Salary sheet generated: {$created} created, {$updated} updated, {$skipped} paid sheet(s) left untouched.");
-    }
-
-    public function updateSalary(Request $request, SalarySheet $salarySheet)
-    {
-        $this->guard();
-        $this->assertBranchContext($salarySheet, ['user']);
-        abort_if($salarySheet->isPaid(), 403, 'Paid salary sheets cannot be edited. Revert the payment first.');
-
-        $data = $request->validate([
-            'basic_salary' => ['required', 'numeric', 'min:0'],
-            'allowance' => ['nullable', 'numeric', 'min:0'],
-            'deduction' => ['nullable', 'numeric', 'min:0'],
-            'notes' => ['nullable', 'string', 'max:1000'],
-        ]);
-
-        $salarySheet->update([
-            'basic_salary' => $data['basic_salary'],
-            'allowance' => $data['allowance'] ?? 0,
-            'deduction' => $data['deduction'] ?? 0,
-            'notes' => $data['notes'] ?? null,
-        ]);
-
-        return redirect()->route('ui.set', ['accounts.salaries', 'month:'.$salarySheet->month])
-            ->with('success', 'Salary sheet updated.');
-    }
-
-    public function paySalary(Request $request, SalarySheet $salarySheet)
-    {
-        $this->guard();
-        $this->assertBranchContext($salarySheet, ['user']);
-
-        if ($salarySheet->isPaid()) {
-            return back()->with('error', 'This salary is already marked as paid.');
-        }
-
-        if ((float) $salarySheet->net_salary <= 0) {
-            return back()->with('error', 'Net salary must be greater than zero before payment.');
-        }
-
-        $data = $request->validate([
-            'paid_on' => ['nullable', 'date'],
-            'payment_method' => ['nullable', 'string', 'max:100'],
-        ]);
-
-        $paidOn = $data['paid_on'] ?? now()->toDateString();
-
-        DB::transaction(function () use ($salarySheet, $paidOn, $data) {
-            $transaction = Transaction::create([
-                'institute_id' => $salarySheet->institute_id,
-                'branch_id' => $salarySheet->user?->branch_id ?? BranchContext::current(Auth::user())?->id,
-                'type' => 'expense',
-                'category' => config('accounts.salary_category', 'Salary'),
-                'amount' => $salarySheet->net_salary,
-                'transaction_date' => $paidOn,
-                'payment_method' => $data['payment_method'] ?? 'Cash',
-                'description' => 'Salary — '.($salarySheet->user?->name ?? 'Staff').' ('.$salarySheet->month.')',
-            ]);
-
-            $salarySheet->update([
-                'status' => SalarySheet::STATUS_PAID,
-                'paid_on' => $paidOn,
-                'transaction_id' => $transaction->id,
-            ]);
-        });
-
-        return redirect()->route('ui.set', ['accounts.salaries', 'month:'.$salarySheet->month])
-            ->with('success', 'Salary paid and an expense transaction was recorded automatically.');
-    }
-
-    public function unpaySalary(SalarySheet $salarySheet)
-    {
-        $this->guard();
-        $this->assertBranchContext($salarySheet, ['user']);
-
-        if (! $salarySheet->isPaid()) {
-            return back()->with('error', 'This salary is not marked as paid.');
-        }
-
-        DB::transaction(function () use ($salarySheet) {
-            $salarySheet->transaction?->delete();
-            $salarySheet->update([
-                'status' => SalarySheet::STATUS_DRAFT,
-                'paid_on' => null,
-                'transaction_id' => null,
-            ]);
-        });
-
-        return redirect()->route('ui.set', ['accounts.salaries', 'month:'.$salarySheet->month])
-            ->with('success', 'Salary payment reverted and its expense transaction removed.');
-    }
-
-    public function payAllSalaries(Request $request)
-    {
-        $this->guard();
-
-        $data = $request->validate([
-            'month' => ['required', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/'],
-            'payment_method' => ['nullable', 'string', 'max:100'],
-        ]);
-
-        $month = $data['month'];
-        $paidOn = now()->toDateString();
-
-        $sheets = $this->branchStaffSheetFilter(
-            SalarySheet::with('user')
-                ->where('institute_id', $this->instituteId())
-        )
-            ->forMonth($month)
-            ->where('status', SalarySheet::STATUS_DRAFT)
-            ->where('net_salary', '>', 0)
-            ->get();
-
-        if ($sheets->isEmpty()) {
-            return back()->with('error', 'There are no unpaid salary sheets for this month.');
-        }
-
-        DB::transaction(function () use ($sheets, $paidOn, $data) {
-            foreach ($sheets as $sheet) {
-                $transaction = Transaction::create([
-                    'institute_id' => $sheet->institute_id,
-                    'branch_id' => $sheet->user?->branch_id ?? BranchContext::current(Auth::user())?->id,
-                    'type' => 'expense',
-                    'category' => config('accounts.salary_category', 'Salary'),
-                    'amount' => $sheet->net_salary,
-                    'transaction_date' => $paidOn,
-                    'payment_method' => $data['payment_method'] ?? 'Cash',
-                    'description' => 'Salary — '.($sheet->user?->name ?? 'Staff').' ('.$sheet->month.')',
-                ]);
-
-                $sheet->update([
-                    'status' => SalarySheet::STATUS_PAID,
-                    'paid_on' => $paidOn,
-                    'transaction_id' => $transaction->id,
-                ]);
-            }
-        });
-
-        return redirect()->route('ui.set', ['accounts.salaries', 'month:'.$month])
-            ->with('success', $sheets->count().' salary sheet(s) paid. Expenses were recorded automatically.');
-    }
-
-    public function destroySalary(SalarySheet $salarySheet)
-    {
-        $this->guard();
-        $this->assertBranchContext($salarySheet, ['user']);
-
-        if ($salarySheet->isPaid()) {
-            return back()->with('error', 'Paid salary sheets cannot be deleted. Revert the payment first.');
-        }
-
-        $month = $salarySheet->month;
-        $salarySheet->delete();
-
-        return redirect()->route('ui.set', ['accounts.salaries', 'month:'.$month])
-            ->with('success', 'Salary sheet deleted.');
-    }
-
-    public function profitLoss(Request $request)
-    {
-        $this->guard();
-
-        [$from, $to] = $this->resolvePeriod($request);
-        $report = $this->buildProfitLoss($this->instituteId(), $from, $to);
-        $period = $request->input('period', 'this_month');
-
-        return view('accounts.profit-loss', array_merge($report, [
-            'from' => $from,
-            'to' => $to,
-            'period' => $period,
-        ]));
-    }
-
-    public function profitLossCsv(Request $request)
-    {
-        $this->guard();
-
-        [$from, $to] = $this->resolvePeriod($request);
-        $report = $this->buildProfitLoss($this->instituteId(), $from, $to);
-
-        $filename = 'profit-loss-'.$from->format('Y-m-d').'_to_'.$to->format('Y-m-d').'.csv';
-
-        return response()->streamDownload(function () use ($report, $from, $to) {
-            $handle = fopen('php://output', 'w');
-
-            fputcsv($handle, ['Profit & Loss Report']);
-            fputcsv($handle, ['From', $from->format('Y-m-d'), 'To', $to->format('Y-m-d')]);
-            fputcsv($handle, []);
-
-            fputcsv($handle, ['INCOME']);
-            fputcsv($handle, ['Category', 'Entries', 'Amount']);
-            foreach ($report['incomeRows'] as $row) {
-                fputcsv($handle, [$row->category, $row->entries, $row->total]);
-            }
-            fputcsv($handle, ['Total Income', '', $report['incomeTotal']]);
-            fputcsv($handle, []);
-
-            fputcsv($handle, ['EXPENSES']);
-            fputcsv($handle, ['Category', 'Entries', 'Amount']);
-            foreach ($report['expenseRows'] as $row) {
-                fputcsv($handle, [$row->category, $row->entries, $row->total]);
-            }
-            fputcsv($handle, ['Total Expense', '', $report['expenseTotal']]);
-            fputcsv($handle, []);
-            fputcsv($handle, ['Net Profit / Loss', '', $report['net']]);
-            fputcsv($handle, ['Profit Margin (%)', '', $report['margin']]);
-            fputcsv($handle, []);
-
-            fputcsv($handle, ['MONTHLY BREAKDOWN']);
-            fputcsv($handle, ['Month', 'Income', 'Expense', 'Net']);
-            foreach ($report['monthly'] as $row) {
-                fputcsv($handle, [$row['label'], $row['income'], $row['expense'], $row['net']]);
-            }
-
-            fclose($handle);
-        }, $filename, ['Content-Type' => 'text/csv']);
-    }
-
-    private function numericInput($value, float $fallback): float
-    {
-        if ($value === null || $value === '') {
-            return $fallback;
-        }
-
-        return (float) $value;
-    }
-
-    /**
-     * @return array{0: Carbon, 1: Carbon}
-     */
-    private function resolvePeriod(Request $request): array
-    {
-        $period = $request->input('period');
-        $fromInput = $request->input('date_from');
-        $toInput = $request->input('date_to');
-
-        if (! $period && ($fromInput || $toInput)) {
-            $period = 'custom';
-        }
-
-        $period = $period ?: 'this_month';
-        $now = now();
-
-        switch ($period) {
-            case 'last_month':
-                $from = $now->copy()->subMonthNoOverflow()->startOfMonth();
-                $to = $from->copy()->endOfMonth();
-                break;
-
-            case 'this_quarter':
-                $from = $now->copy()->startOfQuarter();
-                $to = $now->copy()->endOfQuarter();
-                break;
-
-            case 'this_year':
-                $from = $now->copy()->startOfYear();
-                $to = $now->copy()->endOfYear();
-                break;
-
-            case 'custom':
-                try {
-                    $from = $fromInput ? Carbon::parse($fromInput)->startOfDay() : $now->copy()->startOfMonth();
-                } catch (\Throwable) {
-                    $from = $now->copy()->startOfMonth();
-                }
-
-                try {
-                    $to = $toInput ? Carbon::parse($toInput)->endOfDay() : $now->copy()->endOfDay();
-                } catch (\Throwable) {
-                    $to = $now->copy()->endOfDay();
-                }
-
-                if ($from->gt($to)) {
-                    [$from, $to] = [$to->copy()->startOfDay(), $from->copy()->endOfDay()];
-                }
-                break;
-
-            case 'this_month':
-            default:
-                $from = $now->copy()->startOfMonth();
-                $to = $now->copy()->endOfMonth();
-                break;
-        }
-
-        return [$from, $to];
-    }
-
-    private function buildProfitLoss(int $instituteId, Carbon $from, Carbon $to): array
-    {
-        $base = Transaction::query()
-            ->where('institute_id', $instituteId)
-            ->whereBetween('transaction_date', [$from->copy()->startOfDay(), $to->copy()->endOfDay()]);
-
-        $incomeRows = (clone $base)
-            ->where('type', 'income')
-            ->selectRaw('category, SUM(amount) as total, COUNT(*) as entries')
-            ->groupBy('category')
-            ->orderByDesc('total')
-            ->get();
-
-        $expenseRows = (clone $base)
-            ->where('type', 'expense')
-            ->selectRaw('category, SUM(amount) as total, COUNT(*) as entries')
-            ->groupBy('category')
-            ->orderByDesc('total')
-            ->get();
-
-        $incomeTotal = (float) $incomeRows->sum('total');
-        $expenseTotal = (float) $expenseRows->sum('total');
-        $net = $incomeTotal - $expenseTotal;
-        $margin = $incomeTotal > 0 ? round(($net / $incomeTotal) * 100, 1) : 0.0;
-
-        $monthly = [];
-        $cursor = $from->copy()->startOfMonth();
-        $last = $to->copy()->startOfMonth();
-        $guard = 0;
-
-        while ($cursor->lte($last) && $guard < 36) {
-            $start = $cursor->copy()->startOfMonth();
-            if ($start->lt($from)) {
-                $start = $from->copy()->startOfDay();
-            }
-
-            $end = $cursor->copy()->endOfMonth();
-            if ($end->gt($to)) {
-                $end = $to->copy()->endOfDay();
-            }
-
-            $income = (float) Transaction::where('institute_id', $instituteId)
-                ->where('type', 'income')
-                ->whereBetween('transaction_date', [$start, $end])
-                ->sum('amount');
-
-            $expense = (float) Transaction::where('institute_id', $instituteId)
-                ->where('type', 'expense')
-                ->whereBetween('transaction_date', [$start, $end])
-                ->sum('amount');
-
-            $monthly[] = [
-                'label' => $cursor->format('M Y'),
-                'income' => $income,
-                'expense' => $expense,
-                'net' => $income - $expense,
-            ];
-
-            $cursor->addMonthNoOverflow();
-            $guard++;
-        }
-
-        return [
-            'incomeRows' => $incomeRows,
-            'expenseRows' => $expenseRows,
-            'incomeTotal' => $incomeTotal,
-            'expenseTotal' => $expenseTotal,
-            'net' => $net,
-            'margin' => $margin,
-            'monthly' => $monthly,
-        ];
-    }
+    public function profitLossCsv(Request $request){ $this->guard(); $from=$request->filled('from')?Carbon::parse($request->from):now()->startOfMonth(); $to=$request->filled('to')?Carbon::parse($request->to):now()->endOfMonth(); $rows=Transaction::where('institute_id',$this->instituteId())->where('status','!=','void')->whereBetween('transaction_date',[$from->toDateString(),$to->toDateString()])->get(); return response()->streamDownload(function() use($rows){ $h=fopen('php://output','w'); fputcsv($h,['Type','Category','Amount']); foreach($rows->groupBy(['type','category']) as $type=>$cats){ foreach($cats as $cat=>$items){ fputcsv($h,[$type,$cat,$items->sum('amount')]); } } fclose($h); }, 'profit-loss.csv'); }
+
+    public function taxSettings(){ $this->guard(); $this->ensure(); $rates=TaxRate::where('institute_id',$this->instituteId())->orderBy('name')->get(); return view('accounts.tax', compact('rates')); }
+    public function storeTaxRate(Request $request){ $this->guard(); $this->ensure(); $data=$request->validate(['name'=>'required|string|max:100','rate'=>'required|numeric|min:0','type'=>'required|in:vat,tax','applies_to'=>'required|in:income,expense,both','is_default'=>'nullable|boolean','is_active'=>'nullable|boolean']); if($request->boolean('is_default')) TaxRate::where('institute_id',$this->instituteId())->update(['is_default'=>false]); TaxRate::create($data+['institute_id'=>$this->instituteId(),'is_default'=>$request->boolean('is_default'),'is_active'=>$request->boolean('is_active',true)]); return back()->with('success','Tax rate saved.'); }
+    public function updateTaxRate(Request $request, TaxRate $taxRate){ $this->guard(); abort_if($taxRate->institute_id!==$this->instituteId(),403); $data=$request->validate(['name'=>'required|string|max:100','rate'=>'required|numeric|min:0','type'=>'required|in:vat,tax','applies_to'=>'required|in:income,expense,both','is_default'=>'nullable|boolean','is_active'=>'nullable|boolean']); if($request->boolean('is_default')) TaxRate::where('institute_id',$this->instituteId())->where('id','!=',$taxRate->id)->update(['is_default'=>false]); $taxRate->update($data+['is_default'=>$request->boolean('is_default'),'is_active'=>$request->boolean('is_active',true)]); return back()->with('success','Tax rate updated.'); }
+
+    public function assetsLiabilities(){ $this->guard(); $this->ensure(); $assets=FinanceAsset::where('institute_id',$this->instituteId())->latest()->get(); $liabilities=FinanceLiability::where('institute_id',$this->instituteId())->latest()->get(); return view('accounts.assets-liabilities', compact('assets','liabilities')); }
+    public function storeAsset(Request $request){ $this->guard(); $this->ensure(); $data=$request->validate(['name'=>'required|string|max:255','category'=>'nullable|string|max:100','acquisition_date'=>'nullable|date','cost'=>'required|numeric|min:0','accumulated_depreciation'=>'nullable|numeric|min:0','current_value'=>'nullable|numeric|min:0','status'=>'nullable|string|max:30','vendor_name'=>'nullable|string|max:255','notes'=>'nullable|string']); $cost=(float)$data['cost']; $dep=(float)($data['accumulated_depreciation']??0); $current=$data['current_value']??max(0,$cost-$dep); FinanceAsset::create($data+['institute_id'=>$this->instituteId(),'branch_id'=>$this->branchId(),'current_value'=>$current,'created_by'=>Auth::id()]); return back()->with('success','Asset recorded.'); }
+    public function storeLiability(Request $request){ $this->guard(); $this->ensure(); $data=$request->validate(['name'=>'required|string|max:255','category'=>'nullable|string|max:100','liability_date'=>'nullable|date','due_date'=>'nullable|date','amount'=>'required|numeric|min:0','paid_amount'=>'nullable|numeric|min:0','status'=>'nullable|string|max:30','payee_name'=>'nullable|string|max:255','notes'=>'nullable|string']); FinanceLiability::create($data+['institute_id'=>$this->instituteId(),'branch_id'=>$this->branchId(),'paid_amount'=>$data['paid_amount']??0,'created_by'=>Auth::id()]); return back()->with('success','Liability recorded.'); }
+
+    public function chartOfAccounts(){ $this->guard(); $this->ensure(); $accounts=ChartOfAccount::where('institute_id',$this->instituteId())->orderBy('code')->get(); return view('accounts.coa', compact('accounts')); }
+    public function storeCoaAccount(Request $request){ $this->guard(); $this->ensure(); $data=$request->validate(['code'=>'required|string|max:30','name'=>'required|string|max:150','type'=>'required|in:asset,liability,equity,revenue,expense','sub_type'=>'nullable|string|max:50','normal_balance'=>'required|in:debit,credit']); ChartOfAccount::firstOrCreate(['institute_id'=>$this->instituteId(),'code'=>$data['code']], $data+['branch_id'=>$this->branchId(),'is_system'=>false,'is_active'=>true]); return back()->with('success','COA account saved.'); }
+    public function journals(){ $this->guard(); $this->ensure(); $entries=JournalEntry::where('institute_id',$this->instituteId())->with('lines.account')->latest('entry_date')->latest('id')->paginate(25); return view('accounts.journals', compact('entries')); }
+    public function auditLogs(){ $this->guard(); $logs=FinanceAuditLog::where('institute_id',$this->instituteId())->latest('created_at')->limit(200)->get(); return view('accounts.audit', compact('logs')); }
+
+    public function reports(Request $request){ $this->guard(); $this->ensure(); $from=$request->filled('from')?Carbon::parse($request->from):now()->startOfMonth(); $to=$request->filled('to')?Carbon::parse($request->to):now()->endOfMonth(); $income=(float)Transaction::where('institute_id',$this->instituteId())->where('status','!=','void')->where('type','income')->whereBetween('transaction_date',[$from->toDateString(),$to->toDateString()])->sum('amount'); $expense=(float)Transaction::where('institute_id',$this->instituteId())->where('status','!=','void')->where('type','expense')->whereBetween('transaction_date',[$from->toDateString(),$to->toDateString()])->sum('amount'); $assets=(float)FinanceAsset::where('institute_id',$this->instituteId())->sum('current_value') + (float)FinanceAccount::where('institute_id',$this->instituteId())->sum('current_balance'); $liabilities=(float)FinanceLiability::where('institute_id',$this->instituteId())->selectRaw('COALESCE(SUM(amount-paid_amount),0) d')->value('d'); $receivables=(float)FinanceInvoice::where('institute_id',$this->instituteId())->whereNotIn('status',['paid','void'])->sum('due_amount'); $trial=ChartOfAccount::where('institute_id',$this->instituteId())->withSum(['journalLines as debit_sum'=>fn($q)=>$q->whereHas('entry',fn($e)=>$e->where('status','posted'))],'debit')->withSum(['journalLines as credit_sum'=>fn($q)=>$q->whereHas('entry',fn($e)=>$e->where('status','posted'))],'credit')->orderBy('code')->get(); return view('accounts.reports', compact('from','to','income','expense','assets','liabilities','receivables','trial')); }
+    public function exportReport(Request $request){ $this->guard(); $type=$request->query('type','profit-loss'); $from=$request->filled('from')?Carbon::parse($request->from):now()->startOfMonth(); $to=$request->filled('to')?Carbon::parse($request->to):now()->endOfMonth(); $filename=$type.'-report.csv'; return response()->streamDownload(function() use($type,$from,$to){ $h=fopen('php://output','w'); if($type==='trial-balance'){ fputcsv($h,['Code','Account','Type','Debit','Credit']); $rows=ChartOfAccount::where('institute_id',$this->instituteId())->withSum(['journalLines as debit_sum'=>fn($q)=>$q->whereHas('entry',fn($e)=>$e->where('status','posted'))],'debit')->withSum(['journalLines as credit_sum'=>fn($q)=>$q->whereHas('entry',fn($e)=>$e->where('status','posted'))],'credit')->orderBy('code')->get(); foreach($rows as $r) fputcsv($h,[$r->code,$r->name,$r->type,$r->debit_sum,$r->credit_sum]); } else { fputcsv($h,['Date','Type','Category','Amount','Status','Description']); $rows=Transaction::where('institute_id',$this->instituteId())->whereBetween('transaction_date',[$from->toDateString(),$to->toDateString()])->orderBy('transaction_date')->get(); foreach($rows as $r) fputcsv($h,[optional($r->transaction_date)->format('Y-m-d'),$r->type,$r->category,$r->amount,$r->status,$r->description]); } fclose($h); }, $filename); }
 }

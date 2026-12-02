@@ -63,12 +63,12 @@
                                 @endif
                             </div>
 
-                            @if($question->isMcq())
+                            @if($question->isAutoGradable())
                                 <div class="rounded-xl border border-slate-100 bg-slate-50/70 p-4">
                                     <h4 class="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">Auto-graded</h4>
                                     <p class="text-sm text-slate-600">Marks awarded: <strong>{{ $answer->marks_awarded }}</strong></p>
                                     <p class="mt-1 text-sm text-slate-600">Result: {{ $answer->is_correct ? 'Correct' : ($answer->is_correct === false ? 'Incorrect' : 'Not answered') }}</p>
-                                    <p class="mt-2 text-xs text-slate-400">Correct answer keys are shown only after result publication.</p>
+                                    @if($question->correct_answer)<p class="mt-1 text-xs text-slate-400">Expected: {{ $question->correct_answer }}</p>@endif
                                 </div>
                             @else
                                 <div>

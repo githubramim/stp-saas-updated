@@ -152,7 +152,7 @@ Route::middleware('auth')->group(function () {
             ->where('status', Exam::STATUS_PUBLISHED)->count() : 0;
         $awaitingPublication = $examCount - $publishedExamCount;
 
-        // ===== Financial metrics (current month income/expense) — Admin Dashboard upgrade (BRD module #1/#3) =====
+        // ===== Financial metrics (current month income/expense) â€” Admin Dashboard upgrade (BRD module #1/#3) =====
         $monthStart = now()->startOfMonth();
         $monthEnd = now()->endOfMonth();
 
@@ -364,6 +364,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/question-bank/import', [AssessmentController::class, 'importBankQuestions'])->name('question-bank.import');
         Route::get('/question-bank', [AssessmentController::class, 'questionBank'])->name('question-bank.index');
         Route::post('/question-bank', [AssessmentController::class, 'storeBankQuestion'])->name('question-bank.store');
+        Route::post('/question-bank/{question}/duplicate', [AssessmentController::class, 'duplicateBankQuestion'])->name('question-bank.duplicate');
         Route::put('/question-bank/{question}', [AssessmentController::class, 'updateBankQuestion'])->name('question-bank.update');
         Route::delete('/question-bank/{question}', [AssessmentController::class, 'destroyBankQuestion'])->name('question-bank.destroy');
 
@@ -411,15 +412,32 @@ Route::middleware('auth')->group(function () {
         Route::post('/reminders/send', [FeeController::class, 'sendReminders'])->name('reminders.send');
     });
 
-    // Accounts & Expense Management (daily expenses, salary sheets, P&L)
+        // Accounts & Expense Management (daily expenses, salary sheets, P&L)
     Route::prefix('accounts')->name('accounts.')->group(function () {
         Route::get('/', [AccountController::class, 'dashboard'])->name('dashboard');
-
+        Route::get('/income', [AccountController::class, 'income'])->name('income');
+        Route::post('/income', [AccountController::class, 'storeIncome'])->name('income.store');
+        Route::put('/income/{transaction}', [AccountController::class, 'updateIncome'])->name('income.update');
+        Route::delete('/income/{transaction}', [AccountController::class, 'destroyIncome'])->name('income.destroy');
+        Route::get('/income/export', [AccountController::class, 'exportIncome'])->name('income.export');
         Route::get('/expenses', [AccountController::class, 'expenses'])->name('expenses');
         Route::post('/expenses', [AccountController::class, 'storeExpense'])->name('expenses.store');
         Route::put('/expenses/{transaction}', [AccountController::class, 'updateExpense'])->name('expenses.update');
         Route::delete('/expenses/{transaction}', [AccountController::class, 'destroyExpense'])->name('expenses.destroy');
-
+        Route::get('/expenses/export', [AccountController::class, 'exportExpenses'])->name('expenses.export');
+        Route::get('/categories', [AccountController::class, 'categories'])->name('categories');
+        Route::post('/categories', [AccountController::class, 'storeCategory'])->name('categories.store');
+        Route::put('/categories/{category}', [AccountController::class, 'updateCategory'])->name('categories.update');
+        Route::delete('/categories/{category}', [AccountController::class, 'destroyCategory'])->name('categories.destroy');
+        Route::get('/accounts', [AccountController::class, 'financeAccounts'])->name('accounts');
+        Route::post('/accounts', [AccountController::class, 'storeFinanceAccount'])->name('accounts.store');
+        Route::put('/accounts/{financeAccount}', [AccountController::class, 'updateFinanceAccount'])->name('accounts.update');
+        Route::post('/accounts/transfer', [AccountController::class, 'transferFunds'])->name('accounts.transfer');
+        Route::get('/invoices', [AccountController::class, 'invoices'])->name('invoices');
+        Route::post('/invoices', [AccountController::class, 'storeInvoice'])->name('invoices.store');
+        Route::get('/invoices/{invoice}', [AccountController::class, 'showInvoice'])->name('invoices.show');
+        Route::post('/invoices/{invoice}/payments', [AccountController::class, 'storeInvoicePayment'])->name('invoices.payments.store');
+        Route::post('/invoices/{invoice}/void', [AccountController::class, 'voidInvoice'])->name('invoices.void');
         Route::get('/salaries', [AccountController::class, 'salaries'])->name('salaries');
         Route::post('/salaries/generate', [AccountController::class, 'generateSalaries'])->name('salaries.generate');
         Route::post('/salaries/pay-all', [AccountController::class, 'payAllSalaries'])->name('salaries.pay-all');
@@ -427,11 +445,22 @@ Route::middleware('auth')->group(function () {
         Route::post('/salaries/{salarySheet}/pay', [AccountController::class, 'paySalary'])->name('salaries.pay');
         Route::post('/salaries/{salarySheet}/unpay', [AccountController::class, 'unpaySalary'])->name('salaries.unpay');
         Route::delete('/salaries/{salarySheet}', [AccountController::class, 'destroySalary'])->name('salaries.destroy');
-
+        Route::get('/salaries/{salarySheet}/slip', [AccountController::class, 'salarySlip'])->name('salaries.slip');
+        Route::get('/tax', [AccountController::class, 'taxSettings'])->name('tax');
+        Route::post('/tax', [AccountController::class, 'storeTaxRate'])->name('tax.store');
+        Route::put('/tax/{taxRate}', [AccountController::class, 'updateTaxRate'])->name('tax.update');
+        Route::get('/assets-liabilities', [AccountController::class, 'assetsLiabilities'])->name('assets-liabilities');
+        Route::post('/assets', [AccountController::class, 'storeAsset'])->name('assets.store');
+        Route::post('/liabilities', [AccountController::class, 'storeLiability'])->name('liabilities.store');
+        Route::get('/coa', [AccountController::class, 'chartOfAccounts'])->name('coa');
+        Route::post('/coa', [AccountController::class, 'storeCoaAccount'])->name('coa.store');
+        Route::get('/journals', [AccountController::class, 'journals'])->name('journals');
+        Route::get('/audit', [AccountController::class, 'auditLogs'])->name('audit');
+        Route::get('/reports', [AccountController::class, 'reports'])->name('reports');
+        Route::get('/reports/export', [AccountController::class, 'exportReport'])->name('reports.export');
         Route::get('/profit-loss', [AccountController::class, 'profitLoss'])->name('profit-loss');
         Route::get('/profit-loss.csv', [AccountController::class, 'profitLossCsv'])->name('profit-loss.csv');
     });
-
     // Marketing & Lead Management (Mini CRM)
     Route::prefix('crm')->name('crm.')->group(function () {
         Route::get('/', [CrmController::class, 'dashboard'])->name('dashboard');

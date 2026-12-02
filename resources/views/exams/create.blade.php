@@ -93,9 +93,9 @@
                                     <span class="font-medium text-sm text-gray-700">Question <span x-text="i + 1"></span></span>
                                     <div class="flex items-center gap-2">
                                         <select x-model="q.type" class="rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500">
-                                            <option value="written">Written</option>
-                                            <option value="practical">Practical</option>
-                                            <option value="mcq">MCQ</option>
+                                            @foreach(\App\Models\AssessmentQuestion::types() as $value => $label)
+                                                <option value="{{ $value }}">{{ $label }}</option>
+                                            @endforeach
                                         </select>
                                         <button type="button" @click="removeQuestion(i)" x-show="questions.length > 1"
                                                 class="btn btn-outline-red">Remove</button>
@@ -106,7 +106,7 @@
                                           placeholder="Enter the question"
                                           class="block w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500"></textarea>
 
-                                <div x-show="q.type === 'mcq'" class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div x-show="['mcq','mcq_single','true_false'].includes(q.type)" class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
                                     <template x-for="opt in ['a','b','c','d']" :key="opt">
                                         <div class="flex items-center gap-2">
                                             <span class="uppercase text-xs font-semibold text-gray-500 w-4" x-text="opt"></span>
@@ -133,7 +133,7 @@
                                         <input type="number" step="0.25" min="0.25" :name="'questions[' + i + '][marks]'" x-model="q.marks"
                                                class="w-24 rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500" />
                                     </div>
-                                    <div x-show="q.type === 'mcq'" class="flex items-center gap-2">
+                                    <div x-show="['mcq','mcq_single','true_false'].includes(q.type)" class="flex items-center gap-2">
                                         <span class="text-xs font-semibold text-gray-500">Negative marks</span>
                                         <input type="number" step="0.25" min="0" :name="'questions[' + i + '][negative_marks]'" x-model="q.negative"
                                                class="w-24 rounded-md border-gray-300 shadow-sm text-sm focus:border-indigo-500 focus:ring-indigo-500" />

@@ -1,0 +1,18 @@
+<x-app-layout><x-slot name="header"><h2 class="text-lg font-semibold text-slate-800">Assets & Liabilities</h2></x-slot>
+<div class="py-6"><div class="max-w-7xl mx-auto px-4 space-y-4">@include('accounts.partials.nav')
+@if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
+<div class="grid md:grid-cols-2 gap-4">
+<div class="bg-white border rounded-xl p-4"><h3 class="font-semibold mb-3">Add Asset</h3><form method="POST" action="{{ route('accounts.assets.store') }}" class="row g-2">@csrf
+<div class="col-md-6"><input name="name" class="form-control" placeholder="Asset name" required></div><div class="col-md-6"><input name="category" class="form-control" placeholder="Category"></div>
+<div class="col-md-4"><input type="date" name="acquisition_date" class="form-control"></div><div class="col-md-4"><input name="cost" type="number" step="0.01" min="0" class="form-control" placeholder="Cost" required></div><div class="col-md-4"><input name="current_value" type="number" step="0.01" min="0" class="form-control" placeholder="Current value"></div>
+<div class="col-md-6"><input name="vendor_name" class="form-control" placeholder="Vendor"></div><div class="col-md-6"><input name="status" class="form-control" placeholder="Status" value="active"></div>
+<div class="col-12"><button class="btn btn-primary">Save Asset</button></div></form></div>
+<div class="bg-white border rounded-xl p-4"><h3 class="font-semibold mb-3">Add Liability</h3><form method="POST" action="{{ route('accounts.liabilities.store') }}" class="row g-2">@csrf
+<div class="col-md-6"><input name="name" class="form-control" placeholder="Liability name" required></div><div class="col-md-6"><input name="category" class="form-control" placeholder="Category"></div>
+<div class="col-md-4"><input type="date" name="liability_date" class="form-control"></div><div class="col-md-4"><input type="date" name="due_date" class="form-control"></div><div class="col-md-4"><input name="amount" type="number" step="0.01" min="0" class="form-control" placeholder="Amount" required></div>
+<div class="col-md-6"><input name="paid_amount" type="number" step="0.01" min="0" class="form-control" placeholder="Paid amount"></div><div class="col-md-6"><input name="payee_name" class="form-control" placeholder="Payee"></div>
+<div class="col-12"><button class="btn btn-primary">Save Liability</button></div></form></div>
+</div>
+<div class="bg-white border rounded-xl p-4 table-responsive"><h3 class="font-semibold mb-3">Assets</h3><table class="table table-sm"><thead><tr><th>Name</th><th>Category</th><th>Date</th><th>Cost</th><th>Current</th><th>Status</th></tr></thead><tbody>@forelse($assets as $a)<tr><td>{{ $a->name }}</td><td>{{ $a->category }}</td><td>{{ optional($a->acquisition_date)->format('Y-m-d') }}</td><td>{{ number_format($a->cost,2) }}</td><td>{{ number_format($a->current_value,2) }}</td><td>{{ $a->status }}</td></tr>@empty<tr><td colspan="6" class="text-center text-muted">No assets.</td></tr>@endforelse</tbody></table></div>
+<div class="bg-white border rounded-xl p-4 table-responsive"><h3 class="font-semibold mb-3">Liabilities</h3><table class="table table-sm"><thead><tr><th>Name</th><th>Category</th><th>Due</th><th>Amount</th><th>Paid</th><th>Status</th></tr></thead><tbody>@forelse($liabilities as $l)<tr><td>{{ $l->name }}</td><td>{{ $l->category }}</td><td>{{ optional($l->due_date)->format('Y-m-d') }}</td><td>{{ number_format($l->amount,2) }}</td><td>{{ number_format($l->paid_amount,2) }}</td><td>{{ $l->status }}</td></tr>@empty<tr><td colspan="6" class="text-center text-muted">No liabilities.</td></tr>@endforelse</tbody></table></div>
+</div></div></x-app-layout>

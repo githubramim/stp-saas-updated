@@ -142,7 +142,7 @@
                         <select name="question_ids[]" multiple required size="8" class="w-full rounded-xl border-slate-300 text-sm">
                             @foreach($questions as $question)
                                 <option value="{{ $question->id }}">
-                                    [{{ strtoupper($question->question_type) }}] {{ Str::limit($question->question, 100) }} — {{ $question->marks }} marks
+                                    [{{ $question->typeLabel() }}] {{ Str::limit($question->question, 100) }} — {{ $question->marks }} marks
                                 </option>
                             @endforeach
                         </select>

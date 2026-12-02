@@ -54,9 +54,11 @@
                             </div>
                             <div>
                                 <p class="text-xs font-bold uppercase tracking-wide text-slate-500">Evaluation</p>
-                                <p class="mt-1 text-sm text-slate-600">Correct: {{ $question->isMcq() ? ($answer->is_correct ? 'Yes' : 'No') : 'Manual evaluation' }}</p>
-                                @if($question->isMcq())
+                                <p class="mt-1 text-sm text-slate-600">Correct: {{ $question?->isAutoGradable() ? ($answer->is_correct ? 'Yes' : 'No') : 'Manual evaluation' }}</p>
+                                @if($question?->isMcq())
                                     <p class="mt-1 text-xs text-slate-400">Key: {{ implode(', ', array_map('strtoupper', $question->correctOptionKeys())) }}</p>
+                                @elseif($question?->correct_answer)
+                                    <p class="mt-1 text-xs text-slate-400">Expected: {{ $question->correct_answer }}</p>
                                 @endif
                                 @if($answer->feedback)
                                     <p class="mt-2 text-sm text-slate-500">Feedback: {{ $answer->feedback }}</p>

@@ -98,8 +98,8 @@
                         </div>
 
                         <div class="mt-5">
-                            @if($question['type'] === 'mcq')
-                                <div class="space-y-3" data-answer-block>
+                            @if(in_array($question['type'], ['mcq','mcq_single','true_false']))
+                                <div class="space-y-3" data-answer-block data-qtype="{{ $question['type'] }}">
                                     @foreach($question['options'] as $key => $text)
                                         <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-700 bg-slate-900/50 p-4 transition hover:border-indigo-500/70">
                                             <input type="{{ $question['multiple_correct'] ? 'checkbox' : 'radio' }}"
@@ -112,10 +112,45 @@
                                         </label>
                                     @endforeach
                                 </div>
+                            @elseif($question['type'] === 'fill_in_blanks')
+                                @php($blanks = data_get($question, 'answer_meta.blanks', []))
+                                <div data-answer-block data-qtype="fill_in_blanks">
+                                    <p class="mb-3 text-xs text-slate-400">Fill each blank. Your answers are auto-saved.</p>
+                                    <div class="space-y-3">
+                                        @foreach(($blanks ?: [1]) as $bi => $blank)
+                                            @php($val = data_get($question, 'structured_answer.'.$bi, ''))
+                                            <div>
+                                                <label class="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-400">Blank {{ $bi + 1 }}</label>
+                                                <input type="text" class="blank-input w-full rounded-xl border-slate-600 bg-slate-900/60 p-3 text-sm text-slate-100" value="{{ is_array($val) ? '' : $val }}" @input="queueSave({{ $index }})">
+                                            </div>
+                                        @endforeach
+                                    </div>
+                                </div>
+                            @elseif($question['type'] === 'matching')
+                                @php($pairs = data_get($question, 'answer_meta.pairs', []))
+                                @php($rights = collect($pairs)->pluck('right')->shuffle()->values()->all())
+                                <div data-answer-block data-qtype="matching">
+                                    <p class="mb-3 text-xs text-slate-400">Match each item on the left with the correct option.</p>
+                                    <div class="space-y-3">
+                                        @foreach($pairs as $pi => $pair)
+                                            @php($selectedRight = data_get($question, 'structured_answer.'.$pair['left'], ''))
+                                            <div class="grid gap-2 md:grid-cols-2 md:items-center rounded-xl border border-slate-700 bg-slate-900/40 p-3">
+                                                <div class="text-sm text-slate-200">{{ $pi + 1 }}. {{ $pair['left'] }}</div>
+                                                <select class="match-select rounded-xl border-slate-600 bg-slate-900/60 p-2 text-sm text-slate-100" data-left="{{ $pair['left'] }}" @change="saveAnswer({{ $index }})">
+                                                    <option value="">Select match</option>
+                                                    @foreach($rights as $right)
+                                                        <option value="{{ $right }}" @selected($selectedRight === $right)>{{ $right }}</option>
+                                                    @endforeach
+                                                </select>
+                                            </div>
+                                        @endforeach
+                                    </div>
+                                </div>
                             @else
-                                <div data-answer-block>
+                                <div data-answer-block data-qtype="{{ $question['type'] }}">
                                     <label class="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-400">Your Answer</label>
                                     <textarea class="answer-text w-full rounded-xl border-slate-600 bg-slate-900/60 p-4 text-sm text-slate-100" rows="8" placeholder="Type your answer here…" @input="queueSave({{ $index }})">{{ $question['answer_text'] }}</textarea>
+                                    @if(in_array($question['type'], ['descriptive','practical','written']))
                                     <div class="mt-4 rounded-xl border border-dashed border-slate-600 bg-slate-900/40 p-4">
                                         <label class="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-400">Or upload a PDF / image answer sheet (max 10 MB)</label>
                                         <input type="file" class="answer-file block w-full text-xs text-slate-400 file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-600 file:px-4 file:py-2 file:text-xs file:font-semibold file:text-white" accept=".pdf,.jpg,.jpeg,.png" @change="saveAnswer({{ $index }})">
@@ -123,6 +158,7 @@
                                             <a href="{{ route('portal.exams.answer.file', $question['answer_id']) }}" target="_blank" class="mt-2 inline-block text-xs font-semibold text-indigo-300 hover:text-white">Current file: {{ $question['file_name'] }}</a>
                                         @endif
                                     </div>
+                                    @endif
                                 </div>
                             @endif
                         </div>
@@ -201,9 +237,9 @@
                     if (! panel) return false;
                     const block = panel.querySelector('[data-answer-block]');
                     if (! block) return false;
-                    if (block.querySelector('.option-input')) {
-                        return [...block.querySelectorAll('.option-input')].some((input) => input.checked);
-                    }
+                    if (block.querySelector('.option-input')) return [...block.querySelectorAll('.option-input')].some((i) => i.checked);
+                    if (block.querySelector('.blank-input')) return [...block.querySelectorAll('.blank-input')].some((i) => i.value.trim() !== '');
+                    if (block.querySelector('.match-select')) return [...block.querySelectorAll('.match-select')].every((i) => i.value.trim() !== '');
                     const text = block.querySelector('.answer-text');
                     const file = block.querySelector('.answer-file');
                     return (text && text.value.trim() !== '') || (file && file.files.length > 0);
@@ -239,13 +275,20 @@
                     const review = panel.querySelector('.review-toggle');
                     if (review && review.checked) data.append('marked_for_review', '1');
 
-                    const options = [...panel.querySelectorAll('.option-input:checked')].map((input) => input.value);
-                    options.forEach((value) => data.append('selected_options[]', value));
-
-                    const text = panel.querySelector('.answer-text');
-                    if (text) data.append('answer_text', text.value);
-                    const file = panel.querySelector('.answer-file');
-                    if (file && file.files.length > 0) data.append('file', file.files[0]);
+                    const block = panel.querySelector('[data-answer-block]');
+                    const qtype = block?.dataset.qtype;
+                    if (block?.querySelector('.option-input')) {
+                        [...block.querySelectorAll('.option-input:checked')].map((i) => i.value).forEach((v) => data.append('selected_options[]', v));
+                    } else if (qtype === 'fill_in_blanks') {
+                        [...block.querySelectorAll('.blank-input')].forEach((i) => data.append('selected_options[]', i.value));
+                    } else if (qtype === 'matching') {
+                        [...block.querySelectorAll('.match-select')].forEach((s) => { data.append(`selected_options[${s.dataset.left}]`, s.value); });
+                    } else {
+                        const text = block?.querySelector('.answer-text');
+                        if (text) data.append('answer_text', text.value);
+                        const file = block?.querySelector('.answer-file');
+                        if (file && file.files.length > 0) data.append('file', file.files[0]);
+                    }
 
                     this.saveState = 'saving';
                     this.saveLabel = 'Saving answer…';

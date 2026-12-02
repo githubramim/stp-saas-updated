@@ -107,13 +107,15 @@ class AssessmentController extends Controller
     {
         $this->scopedExam($exam);
 
+        $questions = $this->manageableBankQuery()
+            ->where('is_active', true)
+            ->orderByDesc('id')
+            ->limit(500)
+            ->get();
+
         return view('assessment.exam-settings', [
             'exam' => $exam->load(['questions' => fn ($q) => $q->with('criteria')]),
-            'questions' => AssessmentQuestion::query()
-                ->where('institute_id', Auth::user()->institute_id)
-                ->where('is_active', true)
-                ->orderBy('question')
-                ->get(),
+            'questions' => $questions,
         ]);
     }
 
@@ -212,47 +214,54 @@ class AssessmentController extends Controller
             'question_ids.*' => ['integer'],
         ]);
 
-        $questions = AssessmentQuestion::query()
-            ->where('institute_id', Auth::user()->institute_id)
-            ->whereIn('id', $validated['question_ids'])
-            ->get();
+        $ids = array_values(array_unique($validated['question_ids']));
+        $questions = $this->manageableBankQuery()
+            ->whereIn('id', $ids)
+            ->get()
+            ->keyBy('id');
 
-        abort_if($questions->count() !== count(array_unique($validated['question_ids'])), 422, 'One or more selected questions are invalid.');
+        abort_if($questions->count() !== count($ids), 422, 'One or more selected questions are invalid.');
 
-        DB::transaction(function () use ($exam, $questions) {
-            foreach ($questions as $question) {
-                ExamQuestion::create([
-                    'exam_id' => $exam->id,
-                    'question_bank_id' => $question->id,
-                    'question_type' => $question->question_type,
-                    'question' => $question->question,
-                    'topic' => $question->topic,
-                    'difficulty' => $question->difficulty,
-                    'option_a' => $question->option_a,
-                    'option_b' => $question->option_b,
-                    'option_c' => $question->option_c,
-                    'option_d' => $question->option_d,
-                    'correct_option' => $question->correct_option,
-                    'correct_options' => $question->correct_options,
-                    'multiple_correct' => $question->multiple_correct,
-                    'negative_marks' => $question->negative_marks,
-                    'marks' => $question->marks,
-                    'reference_file_path' => $question->reference_file_path,
-                    'display_order' => (int) $exam->questions()->max('display_order') + 1,
-                ]);
+        DB::transaction(function () use ($exam, $ids, $questions) {
+            $order = (int) $exam->questions()->max('display_order');
+            foreach ($ids as $id) {
+                $question = $questions[$id];
+                $order++;
+                ExamQuestion::create($this->snapshotFromBank($question, $exam->id, $order));
             }
-
             $this->recalculateExam($exam);
         });
 
         $this->audit->log((int) $exam->institute_id, 'exam.questions.attached', [
             'exam_id' => $exam->id,
             'user_id' => Auth::id(),
-            'metadata' => ['questions' => $questions->pluck('id')->all()],
+            'metadata' => ['questions' => $ids],
         ]);
 
         return redirect()->route('assessment.exam-settings', $exam)
-            ->with('success', $questions->count().' question(s) added from the bank.');
+            ->with('success', count($ids).' question(s) added from the bank.');
+    }
+
+    public function duplicateBankQuestion(AssessmentQuestion $question)
+    {
+        $this->scopedBankQuestion($question);
+        $this->assertCanManageQuestion($question, true);
+
+        $copy = $question->replicate([
+            'question_hash', 'created_at', 'updated_at',
+        ]);
+        $copy->question = trim((string) $question->question).' (Copy)';
+        $copy->created_by = Auth::id();
+        $copy->updated_by = Auth::id();
+        $copy->is_active = true;
+        $copy->save();
+
+        $this->audit->log((int) $copy->institute_id, 'question.duplicated', [
+            'user_id' => Auth::id(),
+            'metadata' => ['source_question_id' => $question->id, 'question_id' => $copy->id],
+        ]);
+
+        return redirect()->route('assessment.question-bank.index')->with('success', 'Question duplicated.');
     }
 
     public function detachQuestion(Exam $exam, ExamQuestion $question)
@@ -285,36 +294,66 @@ class AssessmentController extends Controller
     public function questionBank(Request $request)
     {
         $instituteId = (int) Auth::user()->institute_id;
+        $filters = $request->only(['type', 'difficulty', 'course_id', 'search', 'tag', 'module', 'sort', 'direction', 'per_page']);
 
-        $questions = AssessmentQuestion::query()
-            ->with(['course', 'project'])
-            ->where('institute_id', $instituteId)
-            ->when($request->type, fn ($q) => $q->where('question_type', $request->type))
-            ->when($request->difficulty, fn ($q) => $q->where('difficulty', $request->difficulty))
-            ->when($request->course_id, fn ($q) => $q->where('course_id', $request->course_id))
-            ->when($request->search, fn ($q) => $q->where('question', 'like', '%'.$request->search.'%'))
-            ->latest('id')
-            ->paginate(15);
+        $query = $this->manageableBankQuery()->with(['course', 'project', 'creator']);
+        $this->applyBankFilters($query, $request);
+
+        $sort = in_array($request->sort, ['created_at', 'marks', 'difficulty', 'question_type', 'question'], true) ? $request->sort : 'created_at';
+        $direction = strtolower((string) $request->direction) === 'asc' ? 'asc' : 'desc';
+        $perPage = max(10, min((int) $request->integer('per_page', 15), 100));
+
+        $questions = $query->orderBy($sort, $direction)->orderByDesc('id')->paginate($perPage)->withQueryString();
+
+        $baseStats = AssessmentQuestion::query()->forInstitute($instituteId);
+        $stats = [
+            'total' => (clone $baseStats)->count(),
+            'mcq' => (clone $baseStats)->whereIn('question_type', [AssessmentQuestion::TYPE_MCQ, AssessmentQuestion::TYPE_MCQ_SINGLE, AssessmentQuestion::TYPE_TRUE_FALSE])->count(),
+            'written' => (clone $baseStats)->whereIn('question_type', [AssessmentQuestion::TYPE_WRITTEN, AssessmentQuestion::TYPE_SHORT_ANSWER, AssessmentQuestion::TYPE_DESCRIPTIVE, AssessmentQuestion::TYPE_PRACTICAL, AssessmentQuestion::TYPE_FILL_IN_BLANKS, AssessmentQuestion::TYPE_MATCHING])->count(),
+            'easy' => (clone $baseStats)->where('difficulty', 'easy')->count(),
+            'medium' => (clone $baseStats)->where('difficulty', 'medium')->count(),
+            'hard' => (clone $baseStats)->where('difficulty', 'hard')->count(),
+            'recent' => (clone $baseStats)->with(['course', 'creator'])->latest('id')->limit(6)->get(),
+        ];
+
+        $tags = AssessmentQuestion::query()->forInstitute($instituteId)
+            ->whereNotNull('tags')
+            ->pluck('tags')
+            ->flatMap(fn ($t) => is_array($t) ? $t : [])
+            ->filter()
+            ->unique()
+            ->sort()
+            ->values();
 
         return view('assessment.question-bank', [
             'questions' => $questions,
             'courses' => Course::where('institute_id', $instituteId)->orderBy('name')->get(),
-            'filters' => $request->only(['type', 'difficulty', 'course_id', 'search']),
+            'filters' => $filters,
+            'stats' => $stats,
+            'tags' => $tags,
+            'types' => AssessmentQuestion::creatableTypes(),
         ]);
     }
 
     public function storeBankQuestion(Request $request)
     {
+        $this->assertCanAccessBank();
         $validated = $this->validateBankQuestion($request);
         $referencePath = $this->storeReferenceFile($request);
 
-        $question = AssessmentQuestion::create(array_merge($validated, [
+        $payload = array_merge($validated, [
             'institute_id' => Auth::user()->institute_id,
             'project_id' => $validated['project_id'] ?: $this->projectId(),
-            'multiple_correct' => (bool) ($validated['multiple_correct'] ?? false),
             'reference_file_path' => $referencePath,
             'created_by' => Auth::id(),
-        ]));
+            'updated_by' => Auth::id(),
+        ]);
+
+        if ($this->isDuplicateBankPayload($payload)) {
+            throw ValidationException::withMessages(['question' => 'A similar question already exists in the bank.']);
+        }
+
+        $question = AssessmentQuestion::create($payload);
 
         $this->audit->log((int) $question->institute_id, 'question.created', [
             'user_id' => Auth::id(),
@@ -327,14 +366,20 @@ class AssessmentController extends Controller
     public function updateBankQuestion(Request $request, AssessmentQuestion $question)
     {
         $this->scopedBankQuestion($question);
+        $this->assertCanManageQuestion($question);
 
         $validated = $this->validateBankQuestion($request, $question);
         $referencePath = $this->storeReferenceFile($request) ?? $question->reference_file_path;
 
-        $question->update(array_merge($validated, [
-            'multiple_correct' => (bool) ($validated['multiple_correct'] ?? false),
+        $payload = array_merge($validated, [
             'reference_file_path' => $referencePath,
-        ]));
+            'updated_by' => Auth::id(),
+        ]);
+        if ($this->isDuplicateBankPayload($payload, $question->id)) {
+            throw ValidationException::withMessages(['question' => 'A similar question already exists in the bank.']);
+        }
+
+        $question->update($payload);
 
         return redirect()->route('assessment.question-bank.index')->with('success', 'Question updated.');
     }
@@ -342,7 +387,7 @@ class AssessmentController extends Controller
     public function destroyBankQuestion(AssessmentQuestion $question)
     {
         $this->scopedBankQuestion($question);
-        $this->assertManager();
+        $this->assertCanManageQuestion($question);
 
         abort_if($question->isUsedInPublishedExam(), 423, 'This question is used in a published exam and cannot be deleted.');
 
@@ -355,42 +400,40 @@ class AssessmentController extends Controller
         return redirect()->route('assessment.question-bank.index')->with('success', 'Question deleted.');
     }
 
-    public function exportBankQuestions()
+    public function exportBankQuestions(Request $request)
     {
-        $questions = AssessmentQuestion::where('institute_id', Auth::user()->institute_id)
-            ->orderBy('id')
-            ->get();
+        $this->assertCanAccessBank();
+        $query = $this->manageableBankQuery()->with(['course', 'project', 'creator']);
+        $this->applyBankFilters($query, $request);
+        $questions = $query->orderBy('id')->get();
 
         $rows = [$this->bankExportHeader()];
         foreach ($questions as $question) {
-            $rows[] = [
-                $question->question_type, $question->question, $question->marks,
-                $question->negative_marks, $question->difficulty, $question->subject,
-                $question->topic, $question->category, $question->option_a, $question->option_b,
-                $question->option_c, $question->option_d, $question->correct_option,
-                $question->multiple_correct ? 'yes' : 'no',
-                is_array($question->correct_options) ? implode(',', $question->correct_options) : '',
-            ];
+            $rows[] = $this->bankExportRow($question);
         }
 
-        return $this->xlsxDownload($rows, 'question-bank.xlsx');
+        return $this->xlsxDownload($rows, 'question-bank-export.xlsx', $this->bankExportWidths());
     }
 
     public function bankTemplate()
     {
+        $this->assertCanAccessBank();
         $rows = [
             $this->bankExportHeader(),
-            ['mcq', 'Sample question?', '2', '0.5', 'medium', 'Mathematics', 'Algebra', 'Basics',
-                'Option A', 'Option B', 'Option C', 'Option D', 'a', 'no', ''],
+            ['mcq_single', 'What is 2 + 2?', 'Choose the correct answer.', '2', '0.5', 'easy', 'Mathematics', 'Arithmetic', 'Unit 1', 'Addition', 'Number sense', 'Apply addition', 'math,addition', 'Option 4', 'Option 3', 'Option 2', 'Option 1', 'a', 'no', '', '4', '', 'yes'],
+            ['true_false', 'The earth is flat.', '', '1', '0', 'easy', 'Science', 'Astronomy', '', '', 'Scientific facts', 'Identify facts', 'science', 'True', 'False', '', '', 'b', 'no', '', 'False', '', 'yes'],
+            ['fill_in_blanks', 'Laravel uses the ____ pattern and ____ for templates.', 'Use pipe for alternate answers.', '2', '0', 'medium', 'Programming', 'Laravel', 'Module 1', 'MVC', 'Framework basics', 'Explain Laravel', 'laravel,php', '', '', '', '', '', 'no', '', '', 'MVC|Blade', 'yes'],
+            ['matching', 'Match countries to capitals.', '', '2', '0', 'medium', 'Geography', 'Capitals', '', '', '', '', 'geography', '', '', '', '', '', 'no', '', '', 'France=>Paris;Japan=>Tokyo', 'yes'],
         ];
 
-        return $this->xlsxDownload($rows, 'question-bank-template.xlsx');
+        return $this->xlsxDownload($rows, 'question-bank-template.xlsx', $this->bankExportWidths());
     }
 
     public function importBankQuestions(Request $request)
     {
+        $this->assertCanAccessBank();
         $request->validate([
-            'file' => ['required', 'file', 'mimes:xlsx,csv,txt', 'max:5120'],
+            'file' => ['required', 'file', 'mimes:xlsx,xls,csv,txt', 'max:10240'],
         ]);
 
         $file = $request->file('file');
@@ -398,61 +441,88 @@ class AssessmentController extends Controller
 
         try {
             $rows = match ($extension) {
-                'xlsx' => XlsxReader::rows($file->getRealPath()),
+                'xlsx', 'xls' => XlsxReader::rows($file->getRealPath()),
                 default => $this->csvRows($file->getRealPath()),
             };
         } catch (RuntimeException $exception) {
             return redirect()->route('assessment.question-bank.index')->with('error', $exception->getMessage());
         }
 
-        $header = array_shift($rows);
-        if (! $header || strtolower(trim((string) ($header[0] ?? ''))) !== 'question_type') {
-            return redirect()->route('assessment.question-bank.index')
-                ->with('error', 'The first row must be the template header.');
+        if ($rows === []) {
+            return redirect()->route('assessment.question-bank.index')->with('error', 'The uploaded file is empty.');
         }
 
-        $imported = 0;
-        DB::transaction(function () use ($rows, &$imported) {
-            foreach ($rows as $row) {
+        $header = array_map(fn ($h) => strtolower(trim((string) $h)), array_shift($rows));
+        $header = $this->normalizeImportHeader($header);
+        if (! in_array('question_type', $header, true) || ! in_array('question', $header, true)) {
+            return redirect()->route('assessment.question-bank.index')->with('error', 'Invalid template header. Download the latest template.');
+        }
+
+        $summary = ['total' => 0, 'success' => 0, 'failed' => 0, 'duplicate' => 0];
+        $errors = [];
+        $seenHashes = [];
+
+        DB::beginTransaction();
+        try {
+            foreach ($rows as $index => $row) {
                 $row = array_values($row);
                 if (count(array_filter($row, fn ($cell) => trim((string) $cell) !== '')) === 0) {
                     continue;
                 }
-
-                $value = fn (int $index) => isset($row[$index]) ? trim((string) $row[$index]) : '';
-                $type = strtolower($value(0));
-                if (! in_array($type, ['mcq', 'written', 'practical'], true) || $value(1) === '') {
-                    continue;
+                $summary['total']++;
+                $line = $index + 2;
+                $mapped = [];
+                foreach ($header as $i => $key) {
+                    $mapped[$key] = isset($row[$i]) ? trim((string) $row[$i]) : '';
                 }
 
-                $multiple = in_array(strtolower($value(13)), ['yes', '1', 'true'], true);
-                AssessmentQuestion::create([
-                    'institute_id' => Auth::user()->institute_id,
-                    'project_id' => $this->projectId(),
-                    'question_type' => $type,
-                    'question' => $value(1),
-                    'marks' => max(0.25, (float) ($value(2) ?: 1)),
-                    'negative_marks' => max(0, (float) $value(3)),
-                    'difficulty' => in_array($value(4), ['easy', 'medium', 'hard'], true) ? $value(4) : 'medium',
-                    'subject' => $value(5) ?: null,
-                    'topic' => $value(6) ?: null,
-                    'category' => $value(7) ?: null,
-                    'option_a' => $value(8) ?: null,
-                    'option_b' => $value(9) ?: null,
-                    'option_c' => $value(10) ?: null,
-                    'option_d' => $value(11) ?: null,
-                    'correct_option' => in_array($value(12), ['a', 'b', 'c', 'd'], true) ? $value(12) : null,
-                    'multiple_correct' => $multiple,
-                    'correct_options' => $value(14) !== '' ? array_filter(array_map('strtolower', explode(',', $value(14)))) : null,
-                    'created_by' => Auth::id(),
-                ]);
+                try {
+                    $payload = $this->validateImportedBankRow($mapped, $line);
+                    $hash = $payload['question_hash'];
+                    if (isset($seenHashes[$hash])) {
+                        $summary['duplicate']++;
+                        $errors[] = "Row {$line}: duplicate in file (same as row {$seenHashes[$hash]}).";
+                        continue;
+                    }
+                    if ($this->isDuplicateBankPayload($payload)) {
+                        $summary['duplicate']++;
+                        $errors[] = "Row {$line}: duplicate question already exists in bank.";
+                        continue;
+                    }
 
-                $imported++;
+                    AssessmentQuestion::create($payload);
+                    $seenHashes[$hash] = $line;
+                    $summary['success']++;
+                } catch (ValidationException $e) {
+                    $summary['failed']++;
+                    $msg = collect($e->errors())->flatten()->implode(' ');
+                    $errors[] = "Row {$line}: {$msg}";
+                } catch (\Throwable $e) {
+                    $summary['failed']++;
+                    $errors[] = "Row {$line}: {$e->getMessage()}";
+                }
             }
-        });
 
-        return redirect()->route('assessment.question-bank.index')
-            ->with('success', "{$imported} question(s) imported.");
+            if ($summary['failed'] > 0) {
+                DB::rollBack();
+                return redirect()->route('assessment.question-bank.index')
+                    ->with('error', 'Import failed. No rows were saved.')
+                    ->with('import_summary', $summary)
+                    ->with('import_errors', array_slice($errors, 0, 100));
+            }
+
+            DB::commit();
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            throw $e;
+        }
+
+        $message = "Import complete. Total: {$summary['total']}, Successful: {$summary['success']}, Failed: {$summary['failed']}, Duplicate: {$summary['duplicate']}.";
+        $redirect = redirect()->route('assessment.question-bank.index')->with('success', $message)->with('import_summary', $summary);
+        if ($errors !== []) {
+            $redirect->with('import_errors', array_slice($errors, 0, 100));
+        }
+        return $redirect;
     }
 
     public function evaluations(Request $request)
@@ -490,7 +560,7 @@ class AssessmentController extends Controller
             'attempt' => $attempt,
             'answers' => $attempt->answers->sortBy('question_order')->values(),
             'criteriaByQuestion' => $attempt->exam->criteria()->get()->groupBy('exam_question_id'),
-            'manualAnswers' => $attempt->answers->filter(fn (ExamAnswer $answer) => ! $answer->question?->isMcq())->values(),
+            'manualAnswers' => $attempt->answers->filter(fn (ExamAnswer $answer) => ! $answer->question?->isAutoGradable())->values(),
         ]);
     }
 
@@ -498,7 +568,7 @@ class AssessmentController extends Controller
     {
         $this->scopedAttempt($attempt);
         abort_unless($answer->exam_attempt_id === $attempt->id, 404);
-        abort_unless(! $answer->question?->isMcq(), 422, 'MCQ answers are graded automatically.');
+        abort_if($answer->question?->isAutoGradable(), 422, 'This question type is graded automatically.');
 
         $validated = $request->validate([
             'marks' => ['required', 'numeric', 'min:0', 'max:'.$answer->question->marks],
@@ -699,11 +769,17 @@ class AssessmentController extends Controller
             'project_id' => ['nullable', 'integer'],
             'course_id' => ['nullable', 'integer'],
             'subject' => ['nullable', 'string', 'max:100'],
+            'module_name' => ['nullable', 'string', 'max:150'],
+            'unit_name' => ['nullable', 'string', 'max:150'],
             'topic' => ['nullable', 'string', 'max:100'],
             'category' => ['nullable', 'string', 'max:100'],
-            'question_type' => ['required', Rule::in(['mcq', 'written', 'practical'])],
+            'competency' => ['nullable', 'string', 'max:255'],
+            'learning_outcome' => ['nullable', 'string', 'max:255'],
+            'tags' => ['nullable'],
+            'question_type' => ['required', Rule::in(array_keys(AssessmentQuestion::creatableTypes()))],
             'difficulty' => ['required', Rule::in(['easy', 'medium', 'hard'])],
             'question' => ['required', 'string', 'max:5000'],
+            'explanation' => ['nullable', 'string', 'max:5000'],
             'marks' => ['required', 'numeric', 'min:0.25', 'max:1000'],
             'negative_marks' => ['nullable', 'numeric', 'min:0', 'max:1000'],
             'option_a' => ['nullable', 'string', 'max:1000'],
@@ -714,41 +790,148 @@ class AssessmentController extends Controller
             'correct_options' => ['nullable', 'array'],
             'correct_options.*' => [Rule::in(['a', 'b', 'c', 'd'])],
             'multiple_correct' => ['nullable', 'boolean'],
+            'correct_answer' => ['nullable', 'string', 'max:5000'],
+            'answer_meta' => ['nullable'],
             'is_active' => ['nullable', 'boolean'],
             'reference_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,doc,docx', 'max:10240'],
         ]);
 
-        if ($validated['question_type'] === 'mcq') {
-            $multiple = (bool) ($validated['multiple_correct'] ?? false);
-            $hasSingle = ! empty($validated['correct_option']);
-            $hasMultiple = ! empty($validated['correct_options']);
-
-            if (($multiple && ! $hasMultiple) || (! $multiple && ! $hasSingle)) {
-                throw ValidationException::withMessages([
-                    'correct_option' => 'Select at least one correct option for an MCQ question.',
-                ]);
-            }
-
-            $options = array_filter([
-                $validated['option_a'] ?? null, $validated['option_b'] ?? null,
-                $validated['option_c'] ?? null, $validated['option_d'] ?? null,
-            ]);
-
-            if (count($options) < 2) {
-                throw ValidationException::withMessages([
-                    'option_a' => 'Provide at least two answer options.',
-                ]);
-            }
-        } else {
-            $validated['correct_option'] = null;
-            $validated['correct_options'] = null;
-            $validated['multiple_correct'] = false;
-        }
-
+        $validated['question_type'] = AssessmentQuestion::normalizeType($validated['question_type']);
+        $validated['tags'] = AssessmentQuestion::normalizeTags($validated['tags'] ?? []);
         $validated['is_active'] = (bool) ($validated['is_active'] ?? true);
         $validated['project_id'] = ($validated['project_id'] ?? null) ?: $this->projectId();
+        $validated['negative_marks'] = max(0, (float) ($validated['negative_marks'] ?? 0));
+        $validated['answer_meta'] = $this->normalizeAnswerMeta($validated['answer_meta'] ?? null, $validated['question_type'], $request);
+
+        $this->validateTypeSpecificPayload($validated, $question);
+
+        $model = $question ? $question->replicate() : new AssessmentQuestion();
+        $model->fill($validated);
+        $validated['question_hash'] = $model->computeHash();
 
         return $validated;
+    }
+
+    private function validateTypeSpecificPayload(array &$validated, ?AssessmentQuestion $question = null): void
+    {
+        $type = $validated['question_type'];
+
+        if (in_array($type, [AssessmentQuestion::TYPE_MCQ_SINGLE, AssessmentQuestion::TYPE_MCQ], true)) {
+            $options = array_filter([$validated['option_a'] ?? null, $validated['option_b'] ?? null, $validated['option_c'] ?? null, $validated['option_d'] ?? null], fn ($v) => trim((string) $v) !== '');
+            if (count($options) < 2) {
+                throw ValidationException::withMessages(['option_a' => 'Provide at least two answer options.']);
+            }
+            $multiple = (bool) ($validated['multiple_correct'] ?? false);
+            $single = ! empty($validated['correct_option']);
+            $multi = ! empty($validated['correct_options']);
+            if (($multiple && ! $multi) || (! $multiple && ! $single)) {
+                throw ValidationException::withMessages(['correct_option' => 'Select the correct option(s) for an MCQ.']);
+            }
+            if (! $multiple) {
+                $validated['correct_options'] = null;
+            } else {
+                $validated['correct_option'] = null;
+            }
+            $validated['correct_answer'] = null;
+            $validated['answer_meta'] = null;
+            return;
+        }
+
+        if ($type === AssessmentQuestion::TYPE_TRUE_FALSE) {
+            $validated['option_a'] = $validated['option_a'] ?: 'True';
+            $validated['option_b'] = $validated['option_b'] ?: 'False';
+            $validated['option_c'] = null;
+            $validated['option_d'] = null;
+            $validated['multiple_correct'] = false;
+            $validated['correct_options'] = null;
+            if (! in_array($validated['correct_option'] ?? null, ['a', 'b'], true)) {
+                throw ValidationException::withMessages(['correct_option' => 'Select True or False as the correct answer.']);
+            }
+            $validated['correct_answer'] = $validated['correct_option'] === 'a' ? 'True' : 'False';
+            $validated['answer_meta'] = null;
+            return;
+        }
+
+        // Non-choice types
+        $validated['option_a'] = $validated['option_b'] = $validated['option_c'] = $validated['option_d'] = null;
+        $validated['correct_option'] = null;
+        $validated['correct_options'] = null;
+        $validated['multiple_correct'] = false;
+
+        if ($type === AssessmentQuestion::TYPE_FILL_IN_BLANKS) {
+            $blanks = $validated['answer_meta']['blanks'] ?? [];
+            if (! is_array($blanks) || count(array_filter($blanks, fn ($b) => trim((string) (is_array($b) ? implode('', $b) : $b)) !== '')) === 0) {
+                throw ValidationException::withMessages(['correct_answer' => 'Provide at least one blank answer.']);
+            }
+            $validated['correct_answer'] = collect($blanks)->map(fn ($b) => is_array($b) ? implode('||', array_map('trim', $b)) : trim((string) $b))->implode('|');
+            return;
+        }
+
+        if ($type === AssessmentQuestion::TYPE_MATCHING) {
+            $pairs = $validated['answer_meta']['pairs'] ?? [];
+            $pairs = array_values(array_filter(is_array($pairs) ? $pairs : [], fn ($p) => trim((string) ($p['left'] ?? '')) !== '' && trim((string) ($p['right'] ?? '')) !== ''));
+            if (count($pairs) < 2) {
+                throw ValidationException::withMessages(['answer_meta' => 'Provide at least two matching pairs.']);
+            }
+            $validated['answer_meta'] = ['pairs' => $pairs];
+            $validated['correct_answer'] = collect($pairs)->map(fn ($p) => trim($p['left']).'=>'.trim($p['right']))->implode('; ');
+            return;
+        }
+
+        // Short answer/descriptive/practical - correct_answer/explanation optional
+        $validated['answer_meta'] = null;
+    }
+
+    private function normalizeAnswerMeta(mixed $meta, string $type, Request $request): ?array
+    {
+        if (is_string($meta) && trim($meta) !== '') {
+            $decoded = json_decode($meta, true);
+            $meta = is_array($decoded) ? $decoded : null;
+        }
+        if (is_array($meta)) return $meta;
+
+        if ($type === AssessmentQuestion::TYPE_FILL_IN_BLANKS) {
+            $raw = $request->input('blank_answers', $request->input('correct_answer'));
+            if (is_array($raw)) {
+                $blanks = array_values(array_filter(array_map(fn ($v) => trim((string) $v), $raw), fn ($v) => $v !== ''));
+            } else {
+                $raw = trim((string) $raw);
+                $blanks = $raw === '' ? [] : preg_split('/\s*\|\s*/', $raw);
+            }
+            $blanks = array_map(function ($b) {
+                $b = trim((string) $b);
+                return str_contains($b, '||') ? array_map('trim', explode('||', $b)) : $b;
+            }, array_filter($blanks ?? [], fn ($b) => trim((string) (is_array($b) ? implode('', $b) : $b)) !== ''));
+            return $blanks ? ['blanks' => array_values($blanks)] : null;
+        }
+
+        if ($type === AssessmentQuestion::TYPE_MATCHING) {
+            $lefts = $request->input('match_left', []);
+            $rights = $request->input('match_right', []);
+            $pairs = [];
+            if (is_array($lefts) || is_array($rights)) {
+                $count = max(count((array) $lefts), count((array) $rights));
+                for ($i = 0; $i < $count; $i++) {
+                    $l = trim((string) (($lefts[$i] ?? '')));
+                    $r = trim((string) (($rights[$i] ?? '')));
+                    if ($l !== '' && $r !== '') $pairs[] = ['left' => $l, 'right' => $r];
+                }
+            }
+            if ($pairs === []) {
+                $raw = trim((string) $request->input('correct_answer', ''));
+                if ($raw !== '') {
+                    foreach (preg_split('/\s*;\s*/', $raw) as $part) {
+                        if (str_contains($part, '=>')) {
+                            [$l, $r] = array_map('trim', explode('=>', $part, 2));
+                            if ($l !== '' && $r !== '') $pairs[] = ['left' => $l, 'right' => $r];
+                        }
+                    }
+                }
+            }
+            return $pairs ? ['pairs' => $pairs] : null;
+        }
+
+        return null;
     }
 
     private function storeReferenceFile(Request $request): ?string
@@ -762,15 +945,49 @@ class AssessmentController extends Controller
 
     private function bankExportHeader(): array
     {
-        return ['question_type', 'question', 'marks', 'negative_marks', 'difficulty', 'subject',
-            'topic', 'category', 'option_a', 'option_b', 'option_c', 'option_d',
-            'correct_option', 'multiple_correct', 'correct_options'];
+        return [
+            'question_type', 'question', 'explanation', 'marks', 'negative_marks', 'difficulty',
+            'subject', 'topic', 'module_name', 'unit_name', 'competency', 'learning_outcome', 'tags',
+            'option_a', 'option_b', 'option_c', 'option_d',
+            'correct_option', 'multiple_correct', 'correct_options', 'correct_answer', 'answer_meta', 'is_active',
+        ];
     }
 
-    private function xlsxDownload(array $rows, string $filename)
+    private function bankExportWidths(): array
+    {
+        return [16, 60, 40, 8, 10, 10, 16, 16, 16, 16, 24, 24, 24, 20, 20, 20, 20, 12, 12, 20, 30, 30, 10];
+    }
+
+    private function bankExportRow(AssessmentQuestion $q): array
+    {
+        return [
+            $q->question_type,
+            $q->question,
+            $q->explanation,
+            $q->marks,
+            $q->negative_marks,
+            $q->difficulty,
+            $q->subject,
+            $q->topic,
+            $q->module_name,
+            $q->unit_name,
+            $q->competency,
+            $q->learning_outcome,
+            is_array($q->tags) ? implode(',', $q->tags) : '',
+            $q->option_a, $q->option_b, $q->option_c, $q->option_d,
+            $q->correct_option,
+            $q->multiple_correct ? 'yes' : 'no',
+            is_array($q->correct_options) ? implode(',', $q->correct_options) : '',
+            $q->correct_answer,
+            $q->answer_meta ? json_encode($q->answer_meta, JSON_UNESCAPED_UNICODE) : '',
+            $q->is_active ? 'yes' : 'no',
+        ];
+    }
+
+    private function xlsxDownload(array $rows, string $filename, array $widths = [])
     {
         $path = tempnam(sys_get_temp_dir(), 'assessment-');
-        XlsxWriter::write($path, $rows, [16, 60, 10, 14, 12, 18, 18, 18, 24, 24, 24, 24, 14, 16, 16]);
+        XlsxWriter::write($path, $rows, $widths ?: $this->bankExportWidths());
 
         return response()->download($path, $filename, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -799,12 +1016,19 @@ class AssessmentController extends Controller
     {
         $exam->refresh();
         $total = $exam->calculatedTotalMarks();
-        $types = $exam->questions->pluck('question_type')->unique();
+        $types = $exam->questions->pluck('question_type')->unique()->values();
+
+        $examType = Exam::TYPE_WRITTEN;
+        if ($types->count() === 1) {
+            $examType = $types->first();
+        } elseif ($types->intersect([ExamQuestion::TYPE_MCQ, ExamQuestion::TYPE_MCQ_SINGLE, ExamQuestion::TYPE_TRUE_FALSE, ExamQuestion::TYPE_FILL_IN_BLANKS, ExamQuestion::TYPE_MATCHING])->isNotEmpty()) {
+            $examType = 'mixed';
+        }
 
         $exam->update([
             'total_marks' => $total,
             'pass_marks' => $total > 0 && (float) $exam->pass_marks === 0.0 ? round($total * 0.4, 2) : $exam->pass_marks,
-            'exam_type' => $types->count() === 1 ? $types->first() : ($types->contains('mcq') ? 'mixed' : Exam::TYPE_WRITTEN),
+            'exam_type' => $examType,
         ]);
     }
 
@@ -844,5 +1068,204 @@ class AssessmentController extends Controller
     private function assertManager(): void
     {
         abort_if(Auth::user()->isTrainer(), 403, 'This action is available to administrators and staff only.');
+    }
+
+    private function assertCanAccessBank(): void
+    {
+        $user = Auth::user();
+        abort_unless($user && $user->institute_id, 403);
+    }
+
+    private function assertCanManageQuestion(AssessmentQuestion $question, bool $allowSharedReadOnly = false): void
+    {
+        $user = Auth::user();
+        abort_unless($user, 403);
+        if ($user->isInstituteAdmin() || ($user->role === 'admin' && $user->institute_id)) {
+            return;
+        }
+        if ($user->isTrainer()) {
+            abort_unless($question->isOwnedBy($user), 403, 'Trainers can only manage their own question bank items.');
+            return;
+        }
+        // other staff roles: allow by default if same institute
+        abort_unless((int) $question->institute_id === (int) $user->institute_id, 403);
+    }
+
+    private function manageableBankQuery()
+    {
+        $user = Auth::user();
+        $query = AssessmentQuestion::query()->where('institute_id', $user->institute_id);
+        // Trainers can see active/shared questions and manage own; ownership enforced on mutations.
+        return $query;
+    }
+
+    private function applyBankFilters($query, Request $request): void
+    {
+        $query
+            ->when($request->filled('type'), function ($q) use ($request) {
+                $type = $request->string('type')->toString();
+                if ($type === 'mcq_group') {
+                    $q->whereIn('question_type', [AssessmentQuestion::TYPE_MCQ, AssessmentQuestion::TYPE_MCQ_SINGLE, AssessmentQuestion::TYPE_TRUE_FALSE]);
+                } elseif ($type === 'written_group') {
+                    $q->whereIn('question_type', [AssessmentQuestion::TYPE_WRITTEN, AssessmentQuestion::TYPE_SHORT_ANSWER, AssessmentQuestion::TYPE_DESCRIPTIVE, AssessmentQuestion::TYPE_PRACTICAL, AssessmentQuestion::TYPE_FILL_IN_BLANKS, AssessmentQuestion::TYPE_MATCHING]);
+                } else {
+                    $q->where('question_type', $type);
+                }
+            })
+            ->when($request->filled('difficulty'), fn ($q) => $q->where('difficulty', $request->difficulty))
+            ->when($request->filled('course_id'), fn ($q) => $q->where('course_id', $request->course_id))
+            ->when($request->filled('module'), fn ($q) => $q->where('module_name', 'like', '%'.$request->module.'%'))
+            ->when($request->filled('tag'), function ($q) use ($request) {
+                $tag = trim((string) $request->tag);
+                $q->where(function ($inner) use ($tag) {
+                    $inner->whereJsonContains('tags', $tag)
+                        ->orWhere('tags', 'like', '%"'.$tag.'"%')
+                        ->orWhere('tags', 'like', '%'.$tag.'%');
+                });
+            })
+            ->when($request->filled('search'), function ($q) use ($request) {
+                $s = trim((string) $request->search);
+                $q->where(function ($inner) use ($s) {
+                    $like = '%'.$s.'%';
+                    $inner->where('question', 'like', $like)
+                        ->orWhere('subject', 'like', $like)
+                        ->orWhere('topic', 'like', $like)
+                        ->orWhere('module_name', 'like', $like)
+                        ->orWhere('unit_name', 'like', $like)
+                        ->orWhere('competency', 'like', $like)
+                        ->orWhere('learning_outcome', 'like', $like)
+                        ->orWhere('category', 'like', $like)
+                        ->orWhere('tags', 'like', $like);
+                });
+            });
+    }
+
+    private function isDuplicateBankPayload(array $payload, ?int $ignoreId = null): bool
+    {
+        $hash = $payload['question_hash'] ?? null;
+        if (! $hash) {
+            $model = new AssessmentQuestion($payload);
+            $hash = $model->computeHash();
+        }
+        $query = AssessmentQuestion::query()
+            ->where('institute_id', $payload['institute_id'] ?? Auth::user()->institute_id)
+            ->where('question_hash', $hash);
+        if ($ignoreId) $query->where('id', '!=', $ignoreId);
+        return $query->exists();
+    }
+
+    private function snapshotFromBank(AssessmentQuestion $question, int $examId, int $displayOrder): array
+    {
+        return [
+            'exam_id' => $examId,
+            'question_bank_id' => $question->id,
+            'source_question_hash' => $question->question_hash ?: $question->computeHash(),
+            'question_type' => $question->question_type,
+            'question' => $question->question,
+            'explanation' => $question->explanation,
+            'topic' => $question->topic,
+            'module_name' => $question->module_name,
+            'unit_name' => $question->unit_name,
+            'competency' => $question->competency,
+            'learning_outcome' => $question->learning_outcome,
+            'category' => $question->category,
+            'tags' => $question->tags,
+            'difficulty' => $question->difficulty,
+            'option_a' => $question->option_a,
+            'option_b' => $question->option_b,
+            'option_c' => $question->option_c,
+            'option_d' => $question->option_d,
+            'correct_option' => $question->correct_option,
+            'correct_options' => $question->correct_options,
+            'correct_answer' => $question->correct_answer,
+            'answer_meta' => $question->answer_meta,
+            'multiple_correct' => (bool) $question->multiple_correct,
+            'negative_marks' => $question->negative_marks,
+            'marks' => $question->marks,
+            'reference_file_path' => $question->reference_file_path,
+            'display_order' => $displayOrder,
+        ];
+    }
+
+    private function normalizeImportHeader(array $header): array
+    {
+        $map = [
+            'type' => 'question_type', 'question type' => 'question_type',
+            'correct answer' => 'correct_answer', 'answer' => 'correct_answer',
+            'learning outcome' => 'learning_outcome', 'module' => 'module_name', 'unit' => 'unit_name',
+        ];
+        return array_map(fn ($h) => $map[$h] ?? $h, $header);
+    }
+
+    private function validateImportedBankRow(array $row, int $line): array
+    {
+        $type = AssessmentQuestion::normalizeType($row['question_type'] ?? '');
+        $allowed = array_merge(array_keys(AssessmentQuestion::creatableTypes()), ['mcq', 'written', 'practical']);
+        if (! in_array($type, $allowed, true)) {
+            throw ValidationException::withMessages(['question_type' => "Unsupported question_type '{$row['question_type']}'."]);
+        }
+        if (trim((string) ($row['question'] ?? '')) === '') {
+            throw ValidationException::withMessages(['question' => 'Question is required.']);
+        }
+
+        $payload = [
+            'institute_id' => Auth::user()->institute_id,
+            'project_id' => $this->projectId(),
+            'course_id' => is_numeric($row['course_id'] ?? null) ? (int) $row['course_id'] : null,
+            'subject' => $row['subject'] ?: null,
+            'module_name' => $row['module_name'] ?: null,
+            'unit_name' => $row['unit_name'] ?: null,
+            'topic' => $row['topic'] ?: null,
+            'category' => $row['category'] ?: null,
+            'competency' => $row['competency'] ?: null,
+            'learning_outcome' => $row['learning_outcome'] ?: null,
+            'tags' => AssessmentQuestion::normalizeTags($row['tags'] ?? []),
+            'question_type' => $type,
+            'difficulty' => in_array(strtolower($row['difficulty'] ?? 'medium'), ['easy', 'medium', 'hard'], true) ? strtolower($row['difficulty']) : 'medium',
+            'question' => trim((string) $row['question']),
+            'explanation' => ($row['explanation'] ?? '') !== '' ? $row['explanation'] : null,
+            'marks' => max(0.25, (float) ($row['marks'] ?? 1)),
+            'negative_marks' => max(0, (float) ($row['negative_marks'] ?? 0)),
+            'option_a' => $row['option_a'] ?: null,
+            'option_b' => $row['option_b'] ?: null,
+            'option_c' => $row['option_c'] ?: null,
+            'option_d' => $row['option_d'] ?: null,
+            'correct_option' => in_array(strtolower($row['correct_option'] ?? ''), ['a','b','c','d'], true) ? strtolower($row['correct_option']) : null,
+            'multiple_correct' => in_array(strtolower($row['multiple_correct'] ?? 'no'), ['yes','1','true'], true),
+            'correct_options' => ($row['correct_options'] ?? '') !== '' ? array_values(array_filter(array_map('strtolower', array_map('trim', explode(',', $row['correct_options']))))) : null,
+            'correct_answer' => ($row['correct_answer'] ?? '') !== '' ? $row['correct_answer'] : null,
+            'answer_meta' => null,
+            'is_active' => in_array(strtolower($row['is_active'] ?? 'yes'), ['yes','1','true',''], true),
+            'created_by' => Auth::id(),
+            'updated_by' => Auth::id(),
+        ];
+
+        if (($row['answer_meta'] ?? '') !== '') {
+            $decoded = json_decode($row['answer_meta'], true);
+            if (is_array($decoded)) $payload['answer_meta'] = $decoded;
+        }
+
+        // synthesize meta from correct_answer for fill/matching
+        if ($type === AssessmentQuestion::TYPE_FILL_IN_BLANKS && ! isset($payload['answer_meta']['blanks'])) {
+            $raw = trim((string) ($payload['correct_answer'] ?? ''));
+            $blanks = $raw === '' ? [] : array_map(function ($p) {
+                $p = trim($p);
+                return str_contains($p, '||') ? array_map('trim', explode('||', $p)) : $p;
+            }, preg_split('/\s*\|\s*/', $raw));
+            $payload['answer_meta'] = $blanks ? ['blanks' => $blanks] : null;
+        }
+        if ($type === AssessmentQuestion::TYPE_MATCHING && ! isset($payload['answer_meta']['pairs'])) {
+            $raw = trim((string) ($payload['correct_answer'] ?? ''));
+            $pairs = [];
+            foreach (preg_split('/\s*;\s*/', $raw) ?: [] as $part) {
+                if (str_contains($part, '=>')) { [$l,$r] = array_map('trim', explode('=>', $part, 2)); if ($l!=='' && $r!=='') $pairs[]=['left'=>$l,'right'=>$r]; }
+            }
+            $payload['answer_meta'] = $pairs ? ['pairs' => $pairs] : null;
+        }
+
+        $this->validateTypeSpecificPayload($payload);
+        $model = new AssessmentQuestion($payload);
+        $payload['question_hash'] = $model->computeHash();
+        return $payload;
     }
 }

@@ -167,20 +167,23 @@ class AssessmentService
                     $ordered[$key] ??= $text;
                 }
 
+                $normalized = $question->normalizeGiven($answer->selected_options ?? $answer->answer_text ?? $answer->given_answer);
+
                 return [
                     'answer_id' => $answer->id,
                     'question_id' => $question->id,
                     'position' => (int) $answer->question_order,
                     'type' => $question->question_type,
                     'question' => $question->question,
+                    'explanation' => $question->explanation,
                     'marks' => (float) $question->marks,
                     'negative_marks' => $this->effectiveNegativeMarks($attempt->exam, $question),
                     'multiple_correct' => (bool) $question->multiple_correct,
                     'options' => $ordered,
-                    'selected' => $question->isMcq()
-                        ? ExamQuestion::normalizeSelection($answer->selected_options ?? $answer->given_answer)
-                        : [],
-                    'answer_text' => (string) $answer->answer_text,
+                    'selected' => $question->isMcq() ? ExamQuestion::normalizeSelection($normalized) : [],
+                    'answer_text' => is_array($normalized) ? '' : (string) ($answer->answer_text ?? $answer->given_answer ?? ''),
+                    'structured_answer' => is_array($normalized) ? $normalized : null,
+                    'answer_meta' => $question->answer_meta ?? [],
                     'marked_for_review' => (bool) $answer->marked_for_review,
                     'file_name' => $answer->file_name,
                 ];
@@ -227,6 +230,14 @@ class AssessmentService
                 $selected,
                 $this->effectiveNegativeMarks($attempt->exam, $question)
             );
+        } elseif ($question->isAutoGradable()) {
+            $given = $question->normalizeGiven($payload['selected_options'] ?? $payload['answer_text'] ?? $payload['given_answer'] ?? null);
+            $updates['selected_options'] = is_array($given) ? $given : null;
+            $updates['answer_text'] = is_array($given) ? json_encode($given, JSON_UNESCAPED_UNICODE) : trim((string) $given);
+            $updates['given_answer'] = is_array($given) ? null : trim((string) $given);
+            $updates['is_correct'] = $question->isCorrect($given);
+            $updates['marks_awarded'] = $question->awardFor($given, $this->effectiveNegativeMarks($attempt->exam, $question));
+            $updates['graded_at'] = now();
         } else {
             $updates['answer_text'] = $this->cleanText($payload['answer_text'] ?? null, 20000);
         }
@@ -296,7 +307,7 @@ class AssessmentService
             } elseif ($question->question_type === ExamQuestion::TYPE_PRACTICAL
                 && $answer->criterionGrades()->exists()) {
                 $manualScore += (float) $answer->criterionGrades()->sum('marks');
-            } else {
+            } elseif (! $question->isAutoGradable()) {
                 $manualScore += (float) ($answer->manual_marks ?? 0);
             }
         }

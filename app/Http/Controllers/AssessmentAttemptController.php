@@ -101,15 +101,15 @@ class AssessmentAttemptController extends Controller
         $attempt = $this->ownedAttempt((int) $attempt, $student);
         $question = ExamQuestion::findOrFail((int) $question);
         $validated = $request->validate([
-            'selected_options' => ['nullable', 'array'],
-            'selected_options.*' => ['string', 'in:a,b,c,d'],
+            'selected_options' => ['nullable'], // array for MCQ/fill/matching
+            'selected_options.*' => ['nullable'],
             'answer_text' => ['nullable', 'string', 'max:20000'],
             'marked_for_review' => ['nullable', 'boolean'],
             'file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
         ]);
 
         abort_unless(in_array($question->id, (array) $attempt->question_ids, true), 404);
-        abort_if($question->isMcq() && $request->hasFile('file'), 422, 'File uploads are not allowed for MCQ questions.');
+        abort_if($question->isAutoGradable() && $request->hasFile('file'), 422, 'File uploads are not allowed for auto-graded questions.');
 
         $answer = $this->assessments->saveAnswer(
             $attempt,

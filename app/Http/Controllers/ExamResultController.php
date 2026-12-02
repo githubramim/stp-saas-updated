@@ -30,8 +30,8 @@ class ExamResultController extends Controller
             'exam' => $exam,
             'students' => $students,
             'results' => $results,
-            'mcq' => $exam->questions->where('question_type', ExamQuestion::TYPE_MCQ)->values(),
-            'manualTotal' => round($exam->total_marks - $exam->mcqTotalMarks(), 2),
+            'mcq' => $exam->questions->filter(fn($q) => $q->isAutoGradable() && $q->isMcq())->values(),
+            'manualTotal' => round((float) $exam->total_marks - (float) $exam->questions->filter(fn($q) => $q->isAutoGradable() && $q->isMcq())->sum('marks'), 2),
         ]);
     }
 
@@ -49,7 +49,7 @@ class ExamResultController extends Controller
         ]);
 
         $exam->load('questions');
-        $mcq = $exam->questions->where('question_type', ExamQuestion::TYPE_MCQ)->values();
+        $mcq = $exam->questions->filter(fn($q) => $q->isAutoGradable() && $q->isMcq())->values();
         $mcqIds = $mcq->pluck('id');
         $manualCeiling = round((float) $exam->total_marks - (float) $mcq->sum('marks'), 2);
         $absentIds = array_map('intval', array_filter(

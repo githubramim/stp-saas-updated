@@ -1,0 +1,4 @@
+<x-app-layout><x-slot name="header"><h2 class="text-lg font-semibold text-slate-800">Finance Audit Log</h2></x-slot>
+<div class="py-6"><div class="max-w-7xl mx-auto px-4 space-y-4">@include('accounts.partials.nav')
+<div class="bg-white border rounded-xl p-4 table-responsive"><table class="table table-sm"><thead><tr><th>Time</th><th>User</th><th>Action</th><th>Entity</th><th>ID</th></tr></thead><tbody>@forelse($logs as $l)<tr><td>{{ optional($l->created_at)->format('Y-m-d H:i') }}</td><td>{{ $l->user_id }}</td><td>{{ $l->action }}</td><td>{{ class_basename($l->auditable_type) }}</td><td>{{ $l->auditable_id }}</td></tr>@empty<tr><td colspan="5" class="text-center text-muted">No audit logs.</td></tr>@endforelse</tbody></table></div>
+</div></div></x-app-layout>

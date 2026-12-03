@@ -5,12 +5,15 @@ namespace App\Http\Controllers;
 use App\Models\Batch;
 use App\Models\Branch;
 use App\Models\Student;
+use App\Services\Billing\PlanLimitService;
 use App\Support\BranchContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
 class AdmissionController extends Controller
 {
+    public function __construct(private readonly PlanLimitService $limits) {}
+
     public function applications()
     {
         $students = Student::with(['course', 'batch'])
@@ -39,6 +42,16 @@ class AdmissionController extends Controller
     public function approve(Student $student)
     {
         $this->assertBranchContext($student);
+
+        $institute = Auth::user()->institute;
+
+        if (
+            $student->status !== 'admitted'
+            && $institute
+            && ! $this->limits->canAdd($institute, 'students')
+        ) {
+            return back()->with('error', $this->limits->limitMessage($institute, 'students'));
+        }
 
         // Admitted students belong to the branch active in the top bar. Fall
         // back to the student's existing branch or the admin's branch when no

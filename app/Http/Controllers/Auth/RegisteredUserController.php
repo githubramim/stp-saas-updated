@@ -6,8 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\Institute;
 use App\Models\Plan;
-use App\Models\Subscription;
 use App\Models\User;
+use App\Services\Billing\SubscriptionService;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -24,7 +24,7 @@ class RegisteredUserController extends Controller
         return view('auth.register');
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, SubscriptionService $subscriptions): RedirectResponse
     {
         $request->validate([
             'institute_name' => ['required', 'string', 'max:255'],
@@ -37,7 +37,7 @@ class RegisteredUserController extends Controller
 
         // Provision the tenant, its first branch and owner atomically so a
         // failure never leaves an orphan institute without an administrator.
-        $user = DB::transaction(function () use ($request) {
+        $user = DB::transaction(function () use ($request, $subscriptions) {
             $institute = Institute::create([
                 'name' => $request->institute_name,
                 'code' => strtoupper($request->institute_code),
@@ -72,16 +72,7 @@ class RegisteredUserController extends Controller
             $plan = Plan::where('code', 'starter')->where('is_active', true)->first();
 
             if ($plan) {
-                $trialEndsAt = now()->addDays($plan->trial_days);
-
-                Subscription::create([
-                    'institute_id' => $institute->id,
-                    'plan_id' => $plan->id,
-                    'status' => Subscription::STATUS_TRIALING,
-                    'current_period_start' => now()->toDateString(),
-                    'current_period_end' => $trialEndsAt->toDateString(),
-                    'trial_ends_at' => $trialEndsAt,
-                ]);
+                $subscriptions->startTrial($institute, $plan);
             }
 
             return $user;

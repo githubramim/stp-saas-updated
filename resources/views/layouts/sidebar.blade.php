@@ -231,6 +231,28 @@
                 <i class="bi bi-star item-icon text-yellow-400"></i>
                 <span class="item-text">{{ __('Evaluations') }}</span>
             </a>
+
+            @if(Auth::user()->institute_id && ! Auth::user()->isSuperAdmin())
+                <div class="px-2 pt-4 pb-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
+                    <i class="bi bi-credit-card-2-front text-slate-500"></i>
+                    <span>Subscription</span>
+                </div>
+                <a href="{{ route('billing.index') }}" class="sidebar-item {{ request()->routeIs('billing.*') ? 'active' : '' }}">
+                    <i class="bi bi-receipt-cutoff item-icon text-emerald-400"></i>
+                    <span class="item-text">{{ __('Billing & Usage') }}</span>
+                </a>
+            @endif
+
+            @if(Auth::user()->isSuperAdmin())
+                <div class="px-2 pt-4 pb-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
+                    <i class="bi bi-shield-lock text-slate-500"></i>
+                    <span>Platform</span>
+                </div>
+                <a href="{{ route('platform.dashboard') }}" class="sidebar-item {{ request()->routeIs('platform.*') ? 'active' : '' }}">
+                    <i class="bi bi-speedometer2 item-icon text-indigo-400"></i>
+                    <span class="item-text">{{ __('Platform Console') }}</span>
+                </a>
+            @endif
         </nav>
 
         <!-- Sidebar Footer Action -->

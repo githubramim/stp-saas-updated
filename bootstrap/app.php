@@ -1,6 +1,10 @@
 <?php
 
 use App\Http\Middleware\EnsurePermission;
+use App\Http\Middleware\EnsurePlanFeature;
+use App\Http\Middleware\EnsurePlatformAdmin;
+use App\Http\Middleware\EnsureSubscriptionActive;
+use App\Http\Middleware\EnforcePlanLimit;
 use App\Http\Middleware\ForceHttps;
 use App\Http\Middleware\MergeCleanParams;
 use App\Http\Middleware\SetBranchScope;
@@ -31,12 +35,24 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [
             SetInstituteScope::class,
             SetBranchScope::class,
+            EnsureSubscriptionActive::class,
             MergeCleanParams::class,
+        ]);
+
+        // Payment gateways POST to these URLs without a Laravel CSRF token.
+        // The callbacks are verified server-to-server instead.
+        $middleware->validateCsrfTokens(except: [
+            'webhooks/*',
+            'billing/payment/*',
         ]);
 
         // Role/ability checks for routes: ->middleware('permission:accounts.manage')
         $middleware->alias([
             'permission' => EnsurePermission::class,
+            'subscription.active' => EnsureSubscriptionActive::class,
+            'plan.limit' => EnforcePlanLimit::class,
+            'plan.feature' => EnsurePlanFeature::class,
+            'platform' => EnsurePlatformAdmin::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

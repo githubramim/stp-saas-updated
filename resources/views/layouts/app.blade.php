@@ -123,6 +123,17 @@
                     </div>
                 </header>
 
+                @if(session('impersonator_id'))
+                    <div class="border-b border-purple-200 bg-purple-50 px-4 py-2 text-center text-xs font-semibold text-purple-800 sm:px-6">
+                        <i class="bi bi-incognito me-1"></i>
+                        {{ __('You are signed in as :name while impersonating this tenant.', ['name' => Auth::user()->name]) }}
+                        <form method="POST" action="{{ route('impersonation.stop') }}" class="ms-2 inline">
+                            @csrf
+                            <button type="submit" class="underline decoration-purple-400 underline-offset-2 hover:text-purple-950">{{ __('Stop impersonating') }}</button>
+                        </form>
+                    </div>
+                @endif
+
                 <main id="app-main" class="flex-1 px-4 sm:px-0">
                     @hasSection('content')
                         <div class="py-4">

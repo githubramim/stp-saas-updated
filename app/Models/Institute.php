@@ -17,6 +17,25 @@ class Institute extends Model
         return $this->hasMany(User::class);
     }
 
+    /**
+     * The first administrator is the tenant owner used for platform
+     * impersonation and billing correspondence.
+     */
+    public function owner(): HasOne
+    {
+        return $this->hasOne(User::class)->where('role', 'admin')->orderBy('id');
+    }
+
+    public function branches(): HasMany
+    {
+        return $this->hasMany(Branch::class);
+    }
+
+    public function students(): HasMany
+    {
+        return $this->hasMany(Student::class);
+    }
+
     public function subscriptions(): HasMany
     {
         return $this->hasMany(Subscription::class);

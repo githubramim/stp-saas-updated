@@ -24,3 +24,13 @@ Artisan::command('fees:send-due-reminders {--days=0 : Include installments due w
 Schedule::command('fees:send-due-reminders')
     ->dailyAt('08:00')
     ->withoutOverlapping();
+
+// Commercial SaaS lifecycle: expire overdue tenants, run dunning and capture
+// usage snapshots for plan limits. Both are safe to re-run.
+Schedule::command('billing:run-lifecycle')
+    ->dailyAt('06:00')
+    ->withoutOverlapping();
+
+Schedule::command('billing:record-usage')
+    ->dailyAt('06:30')
+    ->withoutOverlapping();

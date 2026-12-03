@@ -6,6 +6,7 @@ use App\Models\Branch;
 use App\Models\Student;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\Billing\PlanLimitService;
 use App\Support\BranchContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -13,6 +14,8 @@ use Illuminate\Support\Facades\Auth;
 
 class BranchController extends Controller
 {
+    public function __construct(private readonly PlanLimitService $limits) {}
+
     /**
      * Branch Management (BRD module #21). Institutes can create unlimited
      * branches, switch between them from the top bar, assign staff and
@@ -95,6 +98,12 @@ class BranchController extends Controller
     public function store(Request $request)
     {
         $this->guard();
+
+        $institute = Auth::user()->institute;
+
+        if ($institute && ! $this->limits->canAdd($institute, 'branches')) {
+            return back()->with('error', $this->limits->limitMessage($institute, 'branches'));
+        }
 
         $data = $request->validate($this->validationRules());
 

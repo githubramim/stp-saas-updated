@@ -10,6 +10,7 @@ use App\Models\EmployeeProfile;
 use App\Models\InternalEvaluation;
 use App\Models\SalarySheet;
 use App\Models\User;
+use App\Services\Billing\PlanLimitService;
 use App\Support\BranchContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -27,6 +28,8 @@ use Illuminate\Validation\Rule;
  */
 class HRController extends Controller
 {
+    public function __construct(private readonly PlanLimitService $limits) {}
+
     private function guard(): void
     {
         abort_if(Auth::user()->isTrainer(), 403, 'Trainers do not have access to HR & Employee Management.');
@@ -286,6 +289,13 @@ class HRController extends Controller
     public function storeEmployee(Request $request)
     {
         $this->guard();
+
+        $institute = Auth::user()->institute;
+
+        if ($institute && ! $this->limits->canAdd($institute, 'users')) {
+            return back()->with('error', $this->limits->limitMessage($institute, 'users'));
+        }
+
         $data = $request->validate($this->employeeRules(new User));
 
         $profileData = $this->profileFields($data);

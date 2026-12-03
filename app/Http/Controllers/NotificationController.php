@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\Batch;
 use App\Models\Notification;
 use App\Models\Student;
+use App\Services\Billing\PlanLimitService;
+use App\Services\Billing\UsageService;
 use App\Services\SmsService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -13,8 +15,11 @@ class NotificationController extends Controller
 {
     protected SmsService $smsService;
 
-    public function __construct(SmsService $smsService)
-    {
+    public function __construct(
+        SmsService $smsService,
+        private readonly PlanLimitService $limits,
+        private readonly UsageService $usage,
+    ) {
         $this->smsService = $smsService;
     }
 
@@ -80,6 +85,16 @@ class NotificationController extends Controller
             return back()->with('error', 'No active students found in this batch.');
         }
 
+        $institute = Auth::user()->institute;
+
+        if ($request->type === 'sms' && $institute) {
+            $recipients = $students->filter(fn (Student $student) => filled($student->contact))->count();
+
+            if ($recipients > 0 && ! $this->limits->canAdd($institute, 'sms', $recipients)) {
+                return back()->with('error', $this->limits->limitMessage($institute, 'sms'));
+            }
+        }
+
         $sent = 0;
         $failed = 0;
 
@@ -110,6 +125,10 @@ class NotificationController extends Controller
             }
         }
 
+        if ($request->type === 'sms' && $sent > 0) {
+            $this->usage->recordSms((int) $instituteId, $sent);
+        }
+
         $msg = "{$sent} notifications sent successfully.";
         if ($failed > 0) {
             $msg .= " ({$failed} failed)";
@@ -129,8 +148,13 @@ class NotificationController extends Controller
         ]);
 
         $result = ['success' => true, 'status' => 'sent', 'response' => 'System alert dispatched'];
+        $institute = Auth::user()->institute;
 
         if ($request->type === 'sms') {
+            if ($institute && ! $this->limits->canAdd($institute, 'sms')) {
+                return back()->with('error', $this->limits->limitMessage($institute, 'sms'));
+            }
+
             $result = $this->smsService->send($request->recipient_phone, $request->message_body);
         }
 
@@ -145,6 +169,10 @@ class NotificationController extends Controller
         ]);
 
         if ($result['status'] === 'sent') {
+            if ($request->type === 'sms') {
+                $this->usage->recordSms((int) $instituteId, 1);
+            }
+
             return redirect()->route('notifications.index')->with('success', 'Notification sent successfully.');
         } else {
             return redirect()->route('notifications.index')->with('error', 'Failed to dispatch SMS notification via gateway.');

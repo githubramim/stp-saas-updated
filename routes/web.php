@@ -6,6 +6,7 @@ use App\Http\Controllers\AssessmentAttemptController;
 use App\Http\Controllers\AssessmentController;
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\BatchController;
+use App\Http\Controllers\BillingController;
 use App\Http\Controllers\BranchController;
 use App\Http\Controllers\CertificateController;
 use App\Http\Controllers\CourseController;
@@ -20,6 +21,11 @@ use App\Http\Controllers\InternalEvaluationController;
 use App\Http\Controllers\NoticeController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PbtmController;
+use App\Http\Controllers\Platform\DashboardController as PlatformDashboardController;
+use App\Http\Controllers\Platform\ImpersonationController as PlatformImpersonationController;
+use App\Http\Controllers\Platform\InvoiceController as PlatformInvoiceController;
+use App\Http\Controllers\Platform\PlanController as PlatformPlanController;
+use App\Http\Controllers\Platform\TenantController as PlatformTenantController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\ResourceController;
@@ -29,6 +35,7 @@ use App\Http\Controllers\StudentPortalController;
 use App\Http\Controllers\StudyMaterialController;
 use App\Http\Controllers\TransactionController;
 use App\Http\Controllers\UiStateController;
+use App\Http\Controllers\Webhooks\SslCommerzWebhookController;
 use App\Models\Attendance;
 use App\Models\AttendanceSession;
 use App\Models\Batch;
@@ -94,6 +101,18 @@ Route::post('/attendance/scan/{token}', [AttendanceController::class, 'scanStore
 Route::get('/id-card/{type}/{id}/{token}', [IdCardController::class, 'profile'])
     ->whereIn('type', ['student', 'employee'])
     ->name('id-cards.profile');
+
+// Payment gateway returns are public because the gateway posts to them; the
+// payload is only ever trusted after server-to-server validation.
+Route::match(['get', 'post'], '/billing/payment/success', [BillingController::class, 'paymentSuccess'])
+    ->name('billing.payment.success');
+Route::match(['get', 'post'], '/billing/payment/fail', [BillingController::class, 'paymentFail'])
+    ->name('billing.payment.fail');
+Route::match(['get', 'post'], '/billing/payment/cancel', [BillingController::class, 'paymentCancel'])
+    ->name('billing.payment.cancel');
+
+Route::post('/webhooks/sslcommerz', SslCommerzWebhookController::class)
+    ->name('webhooks.sslcommerz');
 
 Route::middleware('auth')->group(function () {
     // Clean-URL UI state: replaces `?create=1` and filter query strings.
@@ -237,6 +256,47 @@ Route::middleware('auth')->group(function () {
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 
+    // Tenant billing console. Always reachable, including while suspended, so
+    // the tenant can settle an invoice and recover access.
+    Route::prefix('billing')->name('billing.')->group(function () {
+        Route::get('/', [BillingController::class, 'index'])->name('index');
+        Route::get('/plans', [BillingController::class, 'plans'])->name('plans');
+        Route::post('/plans/{plan}/subscribe', [BillingController::class, 'subscribe'])->name('subscribe');
+        Route::get('/invoices', [BillingController::class, 'invoices'])->name('invoices');
+        Route::get('/invoices/{invoice}', [BillingController::class, 'invoice'])->name('invoice');
+        Route::post('/invoices/{invoice}/checkout', [BillingController::class, 'checkout'])->name('checkout');
+        Route::post('/payment-method', [BillingController::class, 'updatePaymentMethod'])->name('payment-method.update');
+        Route::post('/cancel', [BillingController::class, 'cancel'])->name('cancel');
+        Route::post('/resume', [BillingController::class, 'resume'])->name('resume');
+    });
+
+    // Leaving impersonation must stay available to the impersonated tenant
+    // account itself (it is no longer a super admin in the session).
+    Route::post('/impersonation/stop', [PlatformImpersonationController::class, 'stop'])
+        ->name('impersonation.stop');
+
+    // Platform (super admin) console: tenants, plans, invoices and revenue.
+    Route::prefix('platform')->name('platform.')->middleware('platform')->group(function () {
+        Route::get('/', [PlatformDashboardController::class, 'index'])->name('dashboard');
+
+        Route::get('/tenants', [PlatformTenantController::class, 'index'])->name('tenants.index');
+        Route::get('/tenants/{institute}', [PlatformTenantController::class, 'show'])->name('tenants.show');
+        Route::post('/tenants/{institute}/plan', [PlatformTenantController::class, 'changePlan'])->name('tenants.plan');
+        Route::post('/tenants/{institute}/suspend', [PlatformTenantController::class, 'suspend'])->name('tenants.suspend');
+        Route::post('/tenants/{institute}/reactivate', [PlatformTenantController::class, 'reactivate'])->name('tenants.reactivate');
+        Route::post('/tenants/{institute}/extend-trial', [PlatformTenantController::class, 'extendTrial'])->name('tenants.extend-trial');
+        Route::post('/tenants/{institute}/impersonate', [PlatformImpersonationController::class, 'start'])->name('tenants.impersonate');
+
+        Route::get('/plans', [PlatformPlanController::class, 'index'])->name('plans.index');
+        Route::post('/plans', [PlatformPlanController::class, 'store'])->name('plans.store');
+        Route::put('/plans/{plan}', [PlatformPlanController::class, 'update'])->name('plans.update');
+
+        Route::get('/invoices', [PlatformInvoiceController::class, 'index'])->name('invoices.index');
+        Route::post('/invoices', [PlatformInvoiceController::class, 'store'])->name('invoices.store');
+        Route::post('/invoices/{invoice}/paid', [PlatformInvoiceController::class, 'markPaid'])->name('invoices.paid');
+        Route::post('/invoices/{invoice}/void', [PlatformInvoiceController::class, 'void'])->name('invoices.void');
+    });
+
     // Standalone "create" pages were replaced by Bootstrap modals on each index page.
     Route::get('/{module}/create', fn () => abort(404))
         ->whereIn('module', [
@@ -309,7 +369,7 @@ Route::middleware('auth')->group(function () {
 
     // HR & Employee Management (BRD module #22). Employee records, leave
     // approvals and payroll are owner-only; trainers/staff cannot reach them.
-    Route::prefix('hr')->name('hr.')->middleware('permission:hr.manage')->group(function () {
+    Route::prefix('hr')->name('hr.')->middleware(['permission:hr.manage', 'plan.feature:payroll'])->group(function () {
         Route::get('/', [HRController::class, 'dashboard'])->name('dashboard');
 
         Route::get('/employees/create', [HRController::class, 'createEmployee'])->name('employees.create');
@@ -420,7 +480,7 @@ Route::middleware('auth')->group(function () {
     });
 
         // Accounts & Expense Management (daily expenses, salary sheets, P&L)
-    Route::prefix('accounts')->name('accounts.')->middleware('permission:accounts.manage')->group(function () {
+    Route::prefix('accounts')->name('accounts.')->middleware(['permission:accounts.manage', 'plan.feature:finance'])->group(function () {
         Route::get('/', [AccountController::class, 'dashboard'])->name('dashboard');
         Route::get('/income', [AccountController::class, 'income'])->name('income');
         Route::post('/income', [AccountController::class, 'storeIncome'])->name('income.store');
@@ -469,7 +529,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/profit-loss.csv', [AccountController::class, 'profitLossCsv'])->name('profit-loss.csv');
     });
     // Marketing & Lead Management (Mini CRM)
-    Route::prefix('crm')->name('crm.')->middleware('permission:crm.manage')->group(function () {
+    Route::prefix('crm')->name('crm.')->middleware(['permission:crm.manage', 'plan.feature:crm'])->group(function () {
         Route::get('/', [CrmController::class, 'dashboard'])->name('dashboard');
 
         Route::get('/leads', [CrmController::class, 'leads'])->name('leads');

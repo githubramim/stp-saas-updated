@@ -4,6 +4,8 @@ on:
   push:
     branches: [main, master]
   pull_request:
+  # Allows the deploy workflow to reuse the exact same test job.
+  workflow_call:
 
 jobs:
   tests:

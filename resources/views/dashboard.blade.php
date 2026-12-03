@@ -13,6 +13,22 @@
                 <p class="text-indigo-200 mt-1 text-sm">Master overview of all projects and activities across all institutes.</p>
             </div>
 
+            {{-- First-run setup --}}
+            @if($institute && ! $institute->isOnboarded() && Auth::user()->role === 'admin')
+                <div class="mb-8 flex flex-col gap-4 rounded-2xl border border-indigo-200 bg-indigo-50 p-5 sm:flex-row sm:items-center sm:justify-between">
+                    <div class="flex items-start gap-3">
+                        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white"><i class="bi bi-rocket-takeoff"></i></span>
+                        <div>
+                            <h3 class="font-bold text-indigo-900">Finish setting up {{ $institute->name }}</h3>
+                            <p class="text-sm text-indigo-700">Add your logo, first course, a batch and invite your team — it takes a few minutes.</p>
+                        </div>
+                    </div>
+                    <a href="{{ route('onboarding.index') }}" class="inline-flex shrink-0 items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-700">
+                        <i class="bi bi-arrow-right-circle"></i> Continue setup
+                    </a>
+                </div>
+            @endif
+
             {{-- Quick Actions Toolbar --}}
             <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 mb-8">
                 <div class="flex items-center justify-between mb-4">

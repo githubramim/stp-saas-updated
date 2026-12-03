@@ -21,7 +21,12 @@
 /storage/*.key
 /storage/pail
 /vendor
-/docs
+/docs/*
+!/docs/deployment.md
+!/docs/launch-checklist.md
+!/docs/load-testing.md
+!/docs/operations.md
+!/docs/staging.md
 _ide_helper.php
 Homestead.json
 Homestead.yaml

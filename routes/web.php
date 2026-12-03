@@ -11,17 +11,22 @@ use App\Http\Controllers\BranchController;
 use App\Http\Controllers\CertificateController;
 use App\Http\Controllers\CourseController;
 use App\Http\Controllers\CrmController;
+use App\Http\Controllers\DemoRequestController;
 use App\Http\Controllers\ExamController;
 use App\Http\Controllers\ExamResultController;
 use App\Http\Controllers\FeeController;
+use App\Http\Controllers\HealthController;
 use App\Http\Controllers\HRController;
 use App\Http\Controllers\IdCardController;
 use App\Http\Controllers\InstituteController;
 use App\Http\Controllers\InternalEvaluationController;
+use App\Http\Controllers\MarketingController;
 use App\Http\Controllers\NoticeController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\PbtmController;
 use App\Http\Controllers\Platform\DashboardController as PlatformDashboardController;
+use App\Http\Controllers\Platform\DemoRequestController as PlatformDemoRequestController;
 use App\Http\Controllers\Platform\ImpersonationController as PlatformImpersonationController;
 use App\Http\Controllers\Platform\InvoiceController as PlatformInvoiceController;
 use App\Http\Controllers\Platform\PlanController as PlatformPlanController;
@@ -68,6 +73,20 @@ Route::get('/', function () {
 
     return view('welcome', ['stats' => $stats, 'courses' => $courses]);
 });
+
+// Machine-readable readiness probe (load balancer / uptime monitor).
+Route::get('/health', HealthController::class)->name('health');
+
+// Public marketing and compliance pages.
+Route::get('/pricing', [MarketingController::class, 'pricing'])->name('pricing');
+Route::get('/help', [MarketingController::class, 'help'])->name('help');
+Route::get('/legal/terms', [MarketingController::class, 'terms'])->name('legal.terms');
+Route::get('/legal/privacy', [MarketingController::class, 'privacy'])->name('legal.privacy');
+
+Route::get('/demo', [DemoRequestController::class, 'create'])->name('demo.create');
+Route::post('/demo', [DemoRequestController::class, 'store'])
+    ->middleware('throttle:'.max(1, (int) config('marketing.demo.throttle_per_minute', 3)).',1')
+    ->name('demo.store');
 
 Route::get('/apply', [StudentController::class, 'showForm'])->name('apply');
 Route::get('/apply/courses/{institute}', [StudentController::class, 'getCourses'])->name('apply.courses');
@@ -256,6 +275,17 @@ Route::middleware('auth')->group(function () {
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 
+    // First-run setup wizard. Registration already creates a usable tenant;
+    // this is the guided path for profile, first course/batch and staff invite.
+    Route::prefix('onboarding')->name('onboarding.')->middleware('permission:settings.manage')->group(function () {
+        Route::get('/', [OnboardingController::class, 'index'])->name('index');
+        Route::patch('/institute', [OnboardingController::class, 'updateInstitute'])->name('institute');
+        Route::post('/courses', [OnboardingController::class, 'storeCourse'])->name('courses.store');
+        Route::post('/batches', [OnboardingController::class, 'storeBatch'])->name('batches.store');
+        Route::post('/staff', [OnboardingController::class, 'inviteStaff'])->name('staff.invite');
+        Route::post('/complete', [OnboardingController::class, 'complete'])->name('complete');
+    });
+
     // Tenant billing console. Always reachable, including while suspended, so
     // the tenant can settle an invoice and recover access.
     Route::prefix('billing')->name('billing.')->group(function () {
@@ -286,6 +316,11 @@ Route::middleware('auth')->group(function () {
         Route::post('/tenants/{institute}/reactivate', [PlatformTenantController::class, 'reactivate'])->name('tenants.reactivate');
         Route::post('/tenants/{institute}/extend-trial', [PlatformTenantController::class, 'extendTrial'])->name('tenants.extend-trial');
         Route::post('/tenants/{institute}/impersonate', [PlatformImpersonationController::class, 'start'])->name('tenants.impersonate');
+        Route::get('/tenants/{institute}/export', [PlatformTenantController::class, 'export'])->name('tenants.export');
+        Route::delete('/tenants/{institute}', [PlatformTenantController::class, 'destroy'])->name('tenants.destroy');
+
+        Route::get('/demo-requests', [PlatformDemoRequestController::class, 'index'])->name('demo-requests.index');
+        Route::post('/demo-requests/{demoRequest}/contacted', [PlatformDemoRequestController::class, 'markContacted'])->name('demo-requests.contacted');
 
         Route::get('/plans', [PlatformPlanController::class, 'index'])->name('plans.index');
         Route::post('/plans', [PlatformPlanController::class, 'store'])->name('plans.store');

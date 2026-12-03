@@ -10,7 +10,21 @@ class Institute extends Model
 {
     protected $fillable = [
         'name', 'name_bn', 'code', 'mobile', 'email', 'address', 'logo', 'status',
+        'onboarding_completed_at', 'onboarding_step', 'settings',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'onboarding_completed_at' => 'datetime',
+            'settings' => 'array',
+        ];
+    }
+
+    public function isOnboarded(): bool
+    {
+        return $this->onboarding_completed_at !== null;
+    }
 
     public function users(): HasMany
     {

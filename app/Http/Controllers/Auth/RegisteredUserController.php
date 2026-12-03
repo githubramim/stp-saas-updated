@@ -3,17 +3,12 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
-use App\Models\Branch;
-use App\Models\Institute;
-use App\Models\Plan;
 use App\Models\User;
-use App\Services\Billing\SubscriptionService;
+use App\Services\Onboarding\TenantProvisioner;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rules;
 use Illuminate\View\View;
 
@@ -24,7 +19,7 @@ class RegisteredUserController extends Controller
         return view('auth.register');
     }
 
-    public function store(Request $request, SubscriptionService $subscriptions): RedirectResponse
+    public function store(Request $request, TenantProvisioner $provisioner): RedirectResponse
     {
         $request->validate([
             'institute_name' => ['required', 'string', 'max:255'],
@@ -33,51 +28,24 @@ class RegisteredUserController extends Controller
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:'.User::class],
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
             'admin_name' => ['required', 'string', 'max:255'],
+            'terms' => ['accepted'],
         ]);
 
-        // Provision the tenant, its first branch and owner atomically so a
-        // failure never leaves an orphan institute without an administrator.
-        $user = DB::transaction(function () use ($request, $subscriptions) {
-            $institute = Institute::create([
-                'name' => $request->institute_name,
-                'code' => strtoupper($request->institute_code),
-                'mobile' => $request->mobile,
-                'email' => $request->email,
-                'status' => 'active',
-            ]);
+        // Provision the tenant, its first branch, finance defaults, owner and
+        // trial atomically so a failure never leaves an orphan institute.
+        $result = $provisioner->provision([
+            'institute_name' => $request->institute_name,
+            'institute_code' => $request->institute_code,
+            'mobile' => $request->mobile,
+            'email' => $request->email,
+            'password' => $request->password,
+            'admin_name' => $request->admin_name,
+            'terms_accepted' => $request->boolean('terms'),
+        ]);
 
-            $branch = Branch::create([
-                'institute_id' => $institute->id,
-                'name' => 'Branch 1',
-                'status' => 'active',
-            ]);
+        $user = $result['owner'];
 
-            // Tenancy and privilege columns are intentionally not mass
-            // assignable; these values are server-derived and trusted.
-            $user = User::create([
-                'name' => $request->admin_name,
-                'email' => $request->email,
-                'password' => Hash::make($request->password),
-                'phone' => $request->mobile,
-            ]);
-
-            $user->institute_id = $institute->id;
-            $user->branch_id = $branch->id;
-            $user->role = 'admin';
-            $user->save();
-
-            // Every new tenant starts on a time-boxed trial of the entry plan.
-            // If plans have not been seeded yet, registration still succeeds;
-            // the billing console can attach a plan later.
-            $plan = Plan::where('code', 'starter')->where('is_active', true)->first();
-
-            if ($plan) {
-                $subscriptions->startTrial($institute, $plan);
-            }
-
-            return $user;
-        });
-
+        // The Registered event triggers the signed verification email.
         event(new Registered($user));
 
         Auth::login($user);

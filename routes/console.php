@@ -34,3 +34,20 @@ Schedule::command('billing:run-lifecycle')
 Schedule::command('billing:record-usage')
     ->dailyAt('06:30')
     ->withoutOverlapping();
+
+// Reliability: prove the scheduler is alive, take a nightly backup and verify
+// the newest archive weekly so a corrupt backup is caught before an incident.
+Schedule::command('ops:heartbeat')->everyMinute();
+
+Schedule::command('ops:backup --verify')
+    ->dailyAt('02:30')
+    ->withoutOverlapping();
+
+Schedule::command('ops:restore-drill')
+    ->weeklyOn(1, '03:30')
+    ->withoutOverlapping();
+
+// Data-protection retention. Safe to re-run and supports --dry-run manually.
+Schedule::command('compliance:prune-audit-logs')
+    ->dailyAt('04:30')
+    ->withoutOverlapping();

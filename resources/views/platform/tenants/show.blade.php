@@ -195,6 +195,28 @@
                         </form>
                     </div>
 
+                    <div class="rounded-2xl border border-rose-200 bg-white p-5 shadow-sm">
+                        <h3 class="mb-2 text-sm font-bold text-slate-800">{{ __('Data & compliance') }}</h3>
+                        <p class="mb-3 text-xs text-slate-500">{{ __('Download every record this tenant owns, or permanently erase the tenant.') }}</p>
+
+                        <a href="{{ route('platform.tenants.export', $institute) }}" class="btn btn-outline-primary w-full rounded-3">
+                            <i class="bi bi-download me-1"></i> {{ __('Export tenant data (JSON)') }}
+                        </a>
+
+                        <form method="POST" action="{{ route('platform.tenants.destroy', $institute) }}" class="mt-3 space-y-2"
+                              onsubmit="return confirm('{{ __('This permanently deletes the tenant and all of its data. Continue?') }}')">
+                            @csrf
+                            @method('DELETE')
+                            <label class="block text-[11px] font-bold uppercase tracking-wider text-rose-500" for="confirm_code">
+                                {{ __('Type :code to confirm', ['code' => $institute->code]) }}
+                            </label>
+                            <input id="confirm_code" name="confirm_code" required autocomplete="off" class="form-control rounded-xl border-rose-200 text-sm" placeholder="{{ $institute->code }}">
+                            <button type="submit" class="btn btn-outline-danger w-full rounded-3">
+                                <i class="bi bi-trash3 me-1"></i> {{ __('Delete tenant permanently') }}
+                            </button>
+                        </form>
+                    </div>
+
                     <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                         <h3 class="mb-2 text-sm font-bold text-slate-800">{{ __('Tenant profile') }}</h3>
                         <dl class="space-y-1.5 text-xs">

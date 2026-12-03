@@ -57,6 +57,19 @@
             <x-input-error :messages="$errors->get('password_confirmation')" class="mt-2" />
         </div>
 
+        <div class="mt-4">
+            <label class="inline-flex items-start gap-2 text-sm text-gray-600">
+                <input type="checkbox" name="terms" value="1" class="mt-0.5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500" {{ old('terms') ? 'checked' : '' }}>
+                <span>
+                    I agree to the
+                    <a href="{{ route('legal.terms') }}" target="_blank" class="underline text-indigo-600 hover:text-indigo-800">Terms of Service</a>
+                    and
+                    <a href="{{ route('legal.privacy') }}" target="_blank" class="underline text-indigo-600 hover:text-indigo-800">Privacy Policy</a>.
+                </span>
+            </label>
+            <x-input-error :messages="$errors->get('terms')" class="mt-2" />
+        </div>
+
         <div class="flex items-center justify-end mt-4">
             <a class="underline text-sm text-gray-600 hover:text-gray-900 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500" href="{{ route('login') }}">
                 {{ __('Already registered?') }}

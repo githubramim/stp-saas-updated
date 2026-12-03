@@ -11,8 +11,11 @@ use App\Models\UsageRecord;
 use App\Services\Billing\InvoiceService;
 use App\Services\Billing\PlanLimitService;
 use App\Services\Billing\SubscriptionService;
+use App\Services\Compliance\TenantDataService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
 
 class TenantController extends Controller
@@ -21,6 +24,7 @@ class TenantController extends Controller
         private readonly SubscriptionService $subscriptions,
         private readonly PlanLimitService $limits,
         private readonly InvoiceService $invoices,
+        private readonly TenantDataService $tenantData,
     ) {}
 
     public function index(Request $request): View
@@ -140,5 +144,42 @@ class TenantController extends Controller
         $this->subscriptions->extendTrial($subscription, (int) $data['days']);
 
         return back()->with('success', 'Trial extended by '.$data['days'].' days.');
+    }
+
+    /**
+     * Download a complete JSON export of one tenant (GDPR-style portability).
+     */
+    public function export(Institute $institute): Response
+    {
+        $payload = $this->tenantData->export($institute->id);
+        $filename = 'tenant-'.str()->slug($institute->code ?: $institute->id).'-'.now()->format('Ymd-His').'.json';
+
+        return response(json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 200, [
+            'Content-Type' => 'application/json',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+            'Cache-Control' => 'no-store, private',
+        ]);
+    }
+
+    /**
+     * Permanently erase a tenant. This is irreversible and requires the
+     * operator to type the institute code, exactly like a production console.
+     */
+    public function destroy(Request $request, Institute $institute): RedirectResponse
+    {
+        if (config('compliance.deletion.require_code_confirmation', true)) {
+            $request->validate([
+                'confirm_code' => ['required', 'string'],
+            ]);
+
+            if (strtoupper((string) $request->input('confirm_code')) !== strtoupper((string) $institute->code)) {
+                return back()->with('error', 'The confirmation code does not match this institute code.');
+            }
+        }
+
+        $summary = $this->tenantData->delete($institute, Auth::id());
+
+        return redirect()->route('platform.tenants.index')
+            ->with('success', $summary['institute_name'].' and all of its data have been permanently deleted.');
     }
 }

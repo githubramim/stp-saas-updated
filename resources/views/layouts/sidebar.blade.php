@@ -233,6 +233,12 @@
             </a>
 
             @if(Auth::user()->institute_id && ! Auth::user()->isSuperAdmin())
+                @if(Auth::user()->institute && ! Auth::user()->institute->isOnboarded())
+                    <a href="{{ route('onboarding.index') }}" class="sidebar-item {{ request()->routeIs('onboarding.*') ? 'active' : '' }}">
+                        <i class="bi bi-rocket-takeoff item-icon text-amber-400"></i>
+                        <span class="item-text">{{ __('Finish setup') }}</span>
+                    </a>
+                @endif
                 <div class="px-2 pt-4 pb-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
                     <i class="bi bi-credit-card-2-front text-slate-500"></i>
                     <span>Subscription</span>

@@ -57,7 +57,9 @@
 
             <nav class="hidden items-center gap-7 text-sm font-semibold text-slate-300 lg:flex">
                 <a href="#features" class="transition hover:text-white">Features</a>
-                <a href="#how" class="transition hover:text-white">How it works</a>
+                <a href="{{ route('pricing') }}" class="transition hover:text-white">Pricing</a>
+                <a href="{{ route('demo.create') }}" class="transition hover:text-white">Book a demo</a>
+                <a href="{{ route('help') }}" class="transition hover:text-white">Help</a>
                 <a href="#faq" class="transition hover:text-white">FAQ</a>
             </nav>
 
@@ -391,17 +393,29 @@
 
     {{-- ======================= FOOTER ======================= --}}
     <footer class="border-t border-white/10 bg-slate-950 py-10 text-slate-400">
-        <div class="mx-auto flex max-w-7xl flex-col items-center justify-between gap-5 px-4 sm:flex-row sm:px-6">
-            <div class="flex items-center gap-2.5">
-                <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-fuchsia-600 text-xs font-black text-white">ST</span>
-                <span class="text-sm font-extrabold text-white">{{ config('app.name', 'STP SaaS') }}</span>
+        <div class="mx-auto max-w-7xl px-4 sm:px-6">
+            <div class="flex flex-col items-center justify-between gap-5 sm:flex-row">
+                <div class="flex items-center gap-2.5">
+                    <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-fuchsia-600 text-xs font-black text-white">ST</span>
+                    <span class="text-sm font-extrabold text-white">{{ config('app.name', 'STP SaaS') }}</span>
+                </div>
+                <p class="text-xs">© {{ date('Y') }} {{ config('app.name', 'STP SaaS') }} · All rights reserved</p>
             </div>
-            <nav class="flex items-center gap-6 text-sm font-semibold">
-                <a href="{{ route('apply') }}" class="transition hover:text-white">Apply</a>
-                <a href="{{ route('register') }}" class="transition hover:text-white">Register</a>
-                <a href="{{ route('login') }}" class="transition hover:text-white">Login</a>
-            </nav>
-            <p class="text-xs">© {{ date('Y') }} {{ config('app.name', 'STP SaaS') }} · All rights reserved</p>
+            <div class="mt-6 flex flex-col items-center justify-between gap-4 border-t border-white/5 pt-6 text-sm font-semibold sm:flex-row">
+                <nav class="flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
+                    <a href="{{ route('apply') }}" class="transition hover:text-white">Apply</a>
+                    <a href="{{ route('pricing') }}" class="transition hover:text-white">Pricing</a>
+                    <a href="{{ route('demo.create') }}" class="transition hover:text-white">Book a demo</a>
+                    <a href="{{ route('help') }}" class="transition hover:text-white">Help</a>
+                    <a href="{{ route('register') }}" class="transition hover:text-white">Register</a>
+                    <a href="{{ route('login') }}" class="transition hover:text-white">Login</a>
+                </nav>
+                <nav class="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs font-medium text-slate-500">
+                    <a href="{{ route('legal.terms') }}" class="transition hover:text-white">Terms</a>
+                    <a href="{{ route('legal.privacy') }}" class="transition hover:text-white">Privacy</a>
+                    <a href="mailto:{{ config('marketing.support_email') }}" class="transition hover:text-white">{{ config('marketing.support_email') }}</a>
+                </nav>
+            </div>
         </div>
     </footer>
 

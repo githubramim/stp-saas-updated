@@ -23,6 +23,7 @@ class STPRegistrationTest extends TestCase
             'email' => 'admin@test.com',
             'password' => 'password',
             'password_confirmation' => 'password',
+            'terms' => true,
         ]);
 
         $response->assertRedirect('/dashboard');
@@ -58,6 +59,7 @@ class STPRegistrationTest extends TestCase
             'email' => 'trial@test.com',
             'password' => 'password',
             'password_confirmation' => 'password',
+            'terms' => true,
         ])->assertRedirect('/dashboard');
 
         $institute = Institute::where('code', 'TRIAL01')->firstOrFail();
@@ -88,6 +90,7 @@ class STPRegistrationTest extends TestCase
             'email' => 'admin@new.com',
             'password' => 'password',
             'password_confirmation' => 'password',
+            'terms' => true,
         ]);
 
         $response->assertSessionHasErrors('institute_code');

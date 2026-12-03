@@ -1,14 +1,15 @@
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-theme-default="light">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ $student->name_en }} — Student Portal</title>
+    @include('partials.theme-init')
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=figtree:400,500,600,700&display=swap" rel="stylesheet">
-    @vite(['resources/css/app.css'])
+    @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="font-sans text-gray-900 antialiased bg-gradient-to-br from-indigo-50 via-white to-purple-50 min-h-screen">
+<body class="apply-shell font-sans text-gray-900 antialiased bg-gradient-to-br from-indigo-50 via-white to-purple-50 min-h-screen">
 <div class="max-w-4xl mx-auto px-4 py-10">
     <div class="flex justify-between items-start mb-6">
         <div>
@@ -18,8 +19,11 @@
             @endif
             <p class="text-sm text-gray-500 font-mono mt-1">{{ $student->reference_no }}</p>
         </div>
-        <a href="{{ route('portal.index') }}"
-           class="text-sm text-indigo-600 hover:underline whitespace-nowrap">Search another</a>
+        <div class="flex items-center gap-2">
+            <x-theme-toggle />
+            <a href="{{ route('portal.index') }}"
+               class="text-sm text-indigo-600 hover:underline whitespace-nowrap">Search another</a>
+        </div>
     </div>
 
     @if($unpublishedCount > 0)

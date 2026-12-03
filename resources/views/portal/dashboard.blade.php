@@ -1,14 +1,15 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme-default="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ $student->name }} - Student Portal</title>
+    @include('partials.theme-init')
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=figtree:400,500,600,700&display=swap" rel="stylesheet" />
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="font-sans antialiased bg-slate-900 text-slate-100 min-h-screen">
+<body class="theme-brand font-sans antialiased bg-slate-900 text-slate-100 min-h-screen">
     <!-- Header -->
     <header class="border-b border-slate-800 bg-slate-950/80 backdrop-blur sticky top-0 z-50 py-4 px-6">
         <div class="max-w-7xl mx-auto flex justify-between items-center">
@@ -22,6 +23,7 @@
                 </div>
             </div>
             <div class="flex items-center gap-2">
+                <x-theme-toggle variant="dark" />
                 <a href="{{ route('portal.exams.index') }}" class="text-xs text-indigo-300 hover:text-white transition bg-indigo-600/20 px-3 py-1.5 rounded-lg border border-indigo-500/40">
                     📝 My Exams
                 </a>

@@ -1,14 +1,15 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme-default="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ $exam->title }} - Instructions</title>
+    @include('partials.theme-init')
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=figtree:400,500,600,700&display=swap" rel="stylesheet" />
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="font-sans antialiased bg-slate-900 text-slate-100 min-h-screen">
+<body class="theme-brand font-sans antialiased bg-slate-900 text-slate-100 min-h-screen">
     <header class="border-b border-slate-800 bg-slate-950/80 backdrop-blur sticky top-0 z-50 py-4 px-6">
         <div class="max-w-5xl mx-auto flex flex-wrap justify-between items-center gap-3">
             <div class="flex items-center space-x-3">
@@ -18,7 +19,10 @@
                     <span class="text-xs text-slate-400 font-mono">{{ $student->reference_no }}</span>
                 </div>
             </div>
-            <a href="{{ route('portal.exams.index') }}" class="text-xs text-slate-400 hover:text-white transition bg-slate-800 px-3 py-1.5 rounded-lg border border-slate-700">← My Exams</a>
+            <div class="flex items-center gap-2">
+                <x-theme-toggle variant="dark" />
+                <a href="{{ route('portal.exams.index') }}" class="text-xs text-slate-400 hover:text-white transition bg-slate-800 px-3 py-1.5 rounded-lg border border-slate-700">← My Exams</a>
+            </div>
         </div>
     </header>
 

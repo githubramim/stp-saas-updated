@@ -1,10 +1,11 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme-default="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ $exam->title }} - In Progress</title>
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    @include('partials.theme-init')
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=figtree:400,500,600,700&display=swap" rel="stylesheet" />
     @vite(['resources/css/app.css', 'resources/js/app.js'])
@@ -12,6 +13,7 @@
         .q-panel { display: none; }
         .q-panel.active { display: block; }
         .palette-btn { width: 38px; height: 38px; border-radius: 10px; border: 1px solid #334155; background: #1e293b; color: #94a3b8; font-size: 12px; font-weight: 700; transition: all .15s; }
+        html:not(.dark) .palette-btn { border-color: #cbd5e1; background: #f1f5f9; color: #475569; }
         .palette-btn.answered { background: #0f766e; border-color: #14b8a6; color: #fff; }
         .palette-btn.reviewed { background: #b45309; border-color: #f59e0b; color: #fff; }
         .palette-btn.current { outline: 2px solid #818cf8; outline-offset: 2px; color: #fff; }
@@ -21,7 +23,7 @@
         .save-dot.failed { background: #fb7185; }
     </style>
 </head>
-<body class="font-sans antialiased bg-slate-900 text-slate-100 min-h-screen" x-data="examSession({{ (int) $remaining }})" x-init="startTimer()">
+<body class="theme-brand font-sans antialiased bg-slate-900 text-slate-100 min-h-screen" x-data="examSession({{ (int) $remaining }})" x-init="startTimer()">
     <header class="border-b border-slate-800 bg-slate-950/90 backdrop-blur sticky top-0 z-50 py-3 px-6">
         <div class="max-w-7xl mx-auto flex flex-wrap justify-between items-center gap-3">
             <div class="flex items-center space-x-3">
@@ -32,6 +34,7 @@
                 </div>
             </div>
             <div class="flex items-center gap-3">
+                <x-theme-toggle variant="dark" />
                 <div class="rounded-xl border px-4 py-2 text-center" :class="seconds <= 60 ? 'border-rose-500/60 bg-rose-500/10' : 'border-slate-700 bg-slate-800/70'">
                     <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Time Remaining</p>
                     <p class="font-mono text-lg font-bold" :class="seconds <= 60 ? 'text-rose-300' : 'text-white'" x-text="clock"></p>

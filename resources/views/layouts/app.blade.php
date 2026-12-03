@@ -175,6 +175,22 @@
                         }
 
                         var $table = $(this);
+
+                        // Blade empty-state rows use a single cell with a
+                        // colspan spanning every header. DataTables expects one
+                        // cell per column and warns on those rows, so leave the
+                        // static "no records" table as-is.
+                        var $bodyRows = $table.find('tbody > tr');
+                        if ($bodyRows.length === 1) {
+                            var $cells = $bodyRows.first().children('td, th');
+                            var headerCount = $table.find('thead tr').first().children('th, td').length;
+                            var cellSpan = parseInt($cells.first().attr('colspan') || 1, 10);
+
+                            if ($cells.length === 1 && headerCount > 1 && cellSpan >= headerCount) {
+                                return;
+                            }
+                        }
+
                         var paging = $table.data('dtPaging') !== false;
                         var searching = $table.data('dtSearching') !== false;
                         var info = $table.data('dtInfo') !== false && paging;

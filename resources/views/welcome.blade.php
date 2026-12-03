@@ -1,10 +1,12 @@
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-theme-default="dark">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="STP SaaS — one portal for admissions, attendance, exams, certificates, ID cards and payroll for technical training institutes. Apply online in minutes.">
     <title>{{ config('app.name', 'STP SaaS') }} — Train. Certify. Get hired.</title>
+
+    @include('partials.theme-init')
 
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=figtree:400,500,600,700,800,900&display=swap" rel="stylesheet">
@@ -40,7 +42,7 @@
         }
     </style>
 </head>
-<body class="font-sans bg-slate-950 text-slate-100 antialiased overflow-x-hidden">
+<body class="theme-brand font-sans bg-slate-950 text-slate-100 antialiased overflow-x-hidden">
 
     {{-- ======================= NAV ======================= --}}
     <header class="sticky top-0 z-50 border-b border-white/10 bg-slate-950/80 backdrop-blur">
@@ -64,6 +66,8 @@
             </nav>
 
             <div class="flex items-center gap-2">
+                <x-theme-toggle variant="dark" />
+
                 @auth
                     <a href="{{ url('/dashboard') }}"
                        class="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-500 to-fuchsia-600 px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-indigo-500/30 transition hover:brightness-110">

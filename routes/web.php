@@ -25,12 +25,16 @@ use App\Http\Controllers\NoticeController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\PbtmController;
+use App\Http\Controllers\Platform\AuditController as PlatformAuditController;
 use App\Http\Controllers\Platform\DashboardController as PlatformDashboardController;
 use App\Http\Controllers\Platform\DemoRequestController as PlatformDemoRequestController;
 use App\Http\Controllers\Platform\ImpersonationController as PlatformImpersonationController;
 use App\Http\Controllers\Platform\InvoiceController as PlatformInvoiceController;
 use App\Http\Controllers\Platform\PlanController as PlatformPlanController;
+use App\Http\Controllers\Platform\SettingController as PlatformSettingController;
+use App\Http\Controllers\Platform\SupportTicketController as PlatformSupportTicketController;
 use App\Http\Controllers\Platform\TenantController as PlatformTenantController;
+use App\Http\Controllers\Platform\UserController as PlatformUserController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\ResourceController;
@@ -38,6 +42,7 @@ use App\Http\Controllers\ScheduleController;
 use App\Http\Controllers\StudentController;
 use App\Http\Controllers\StudentPortalController;
 use App\Http\Controllers\StudyMaterialController;
+use App\Http\Controllers\SupportTicketController;
 use App\Http\Controllers\TransactionController;
 use App\Http\Controllers\UiStateController;
 use App\Http\Controllers\Webhooks\SslCommerzWebhookController;
@@ -53,8 +58,10 @@ use App\Models\Student;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Support\BranchContext;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Validation\Rule;
 
 Route::get('/', function () {
     try {
@@ -138,10 +145,30 @@ Route::middleware('auth')->group(function () {
     Route::get('/open-create/{area}', [UiStateController::class, 'openCreate'])
         ->where('area', '[a-z.\-]+')
         ->name('ui.open-create');
-    Route::get('/ui/set/{area}/{params?}', [UiStateController::class, 'setParams'])
+    // Filter forms across the app POST to this endpoint so their fields never
+    // appear in the address bar; direct links still use GET.
+    Route::match(['get', 'post'], '/ui/set/{area}/{params?}', [UiStateController::class, 'setParams'])
         ->where('area', '[a-z.\-]+')
         ->where('params', '.*')
         ->name('ui.set');
+
+    // Language switch for the bilingual UI (English / Bangla).
+    Route::post('/locale', function (Request $request) {
+        $data = $request->validate([
+            'locale' => ['required', 'string', Rule::in(array_keys((array) config('app.available_locales', ['en' => 'English'])))],
+        ]);
+
+        $request->session()->put('locale', $data['locale']);
+
+        return back();
+    })->name('locale.update');
+
+    // Tenant support inbox (BRD module #1: platform support management).
+    Route::get('/support', [SupportTicketController::class, 'index'])->name('support.index');
+    Route::post('/support', [SupportTicketController::class, 'store'])->name('support.store');
+    Route::get('/support/{ticket}', [SupportTicketController::class, 'show'])->name('support.show');
+    Route::post('/support/{ticket}/reply', [SupportTicketController::class, 'reply'])->name('support.reply');
+    Route::post('/support/{ticket}/close', [SupportTicketController::class, 'close'])->name('support.close');
 
     Route::get('/dashboard', function () {
         $institute = Auth::user()->institute;
@@ -306,32 +333,142 @@ Route::middleware('auth')->group(function () {
         ->name('impersonation.stop');
 
     // Platform (super admin) console: tenants, plans, invoices and revenue.
+    // "platform" enforces membership; "platform.permission" narrows the route
+    // by the operator's platform role (owner/support/billing/developer).
     Route::prefix('platform')->name('platform.')->middleware('platform')->group(function () {
-        Route::get('/', [PlatformDashboardController::class, 'index'])->name('dashboard');
+        Route::get('/', [PlatformDashboardController::class, 'index'])
+            ->middleware('platform.permission:platform.dashboard.view')
+            ->name('dashboard');
 
-        Route::get('/tenants', [PlatformTenantController::class, 'index'])->name('tenants.index');
-        Route::get('/tenants/{institute}', [PlatformTenantController::class, 'show'])->name('tenants.show');
-        Route::post('/tenants/{institute}/plan', [PlatformTenantController::class, 'changePlan'])->name('tenants.plan');
-        Route::post('/tenants/{institute}/suspend', [PlatformTenantController::class, 'suspend'])->name('tenants.suspend');
-        Route::post('/tenants/{institute}/reactivate', [PlatformTenantController::class, 'reactivate'])->name('tenants.reactivate');
-        Route::post('/tenants/{institute}/extend-trial', [PlatformTenantController::class, 'extendTrial'])->name('tenants.extend-trial');
-        Route::post('/tenants/{institute}/impersonate', [PlatformImpersonationController::class, 'start'])->name('tenants.impersonate');
-        Route::get('/tenants/{institute}/export', [PlatformTenantController::class, 'export'])->name('tenants.export');
-        Route::delete('/tenants/{institute}', [PlatformTenantController::class, 'destroy'])->name('tenants.destroy');
+        Route::get('/tenants', [PlatformTenantController::class, 'index'])
+            ->middleware('platform.permission:platform.tenants.view')
+            ->name('tenants.index');
+        Route::post('/tenants', [PlatformTenantController::class, 'store'])
+            ->middleware('platform.permission:platform.tenants.create')
+            ->name('tenants.store');
+        Route::get('/tenants/{institute}', [PlatformTenantController::class, 'show'])
+            ->middleware('platform.permission:platform.tenants.view')
+            ->withTrashed()
+            ->name('tenants.show');
+        Route::post('/tenants/{institute}/plan', [PlatformTenantController::class, 'changePlan'])
+            ->middleware('platform.permission:platform.billing.manage')
+            ->name('tenants.plan');
+        Route::post('/tenants/{institute}/suspend', [PlatformTenantController::class, 'suspend'])
+            ->middleware('platform.permission:platform.tenants.manage')
+            ->name('tenants.suspend');
+        Route::post('/tenants/{institute}/reactivate', [PlatformTenantController::class, 'reactivate'])
+            ->middleware('platform.permission:platform.tenants.manage')
+            ->name('tenants.reactivate');
+        Route::post('/tenants/{institute}/extend-trial', [PlatformTenantController::class, 'extendTrial'])
+            ->middleware('platform.permission:platform.tenants.manage')
+            ->name('tenants.extend-trial');
+        Route::post('/tenants/{institute}/domains', [PlatformTenantController::class, 'updateDomains'])
+            ->middleware('platform.permission:platform.tenants.domains')
+            ->name('tenants.domains');
+        Route::post('/tenants/{institute}/impersonate', [PlatformImpersonationController::class, 'start'])
+            ->middleware('platform.permission:platform.tenants.impersonate')
+            ->name('tenants.impersonate');
+        Route::get('/tenants/{institute}/export', [PlatformTenantController::class, 'export'])
+            ->middleware('platform.permission:platform.tenants.export')
+            ->withTrashed()
+            ->name('tenants.export');
+        Route::delete('/tenants/{institute}', [PlatformTenantController::class, 'destroy'])
+            ->middleware('platform.permission:platform.tenants.delete')
+            ->name('tenants.destroy');
+        Route::post('/tenants/{institute}/restore', [PlatformTenantController::class, 'restore'])
+            ->middleware('platform.permission:platform.tenants.restore')
+            ->withTrashed()
+            ->name('tenants.restore');
+        Route::delete('/tenants/{institute}/purge', [PlatformTenantController::class, 'purge'])
+            ->middleware('platform.permission:platform.tenants.purge')
+            ->withTrashed()
+            ->name('tenants.purge');
+        Route::post('/tenants/{institute}/notes', [PlatformTenantController::class, 'storeNote'])
+            ->middleware('platform.permission:platform.tenants.manage')
+            ->name('tenants.notes.store');
+        Route::delete('/tenants/{institute}/notes/{note}', [PlatformTenantController::class, 'destroyNote'])
+            ->middleware('platform.permission:platform.tenants.manage')
+            ->name('tenants.notes.destroy');
 
-        Route::get('/demo-requests', [PlatformDemoRequestController::class, 'index'])->name('demo-requests.index');
-        Route::post('/demo-requests/{demoRequest}/contacted', [PlatformDemoRequestController::class, 'markContacted'])->name('demo-requests.contacted');
+        Route::get('/demo-requests', [PlatformDemoRequestController::class, 'index'])
+            ->middleware('platform.permission:platform.demo-requests.view')
+            ->name('demo-requests.index');
+        Route::post('/demo-requests/{demoRequest}/contacted', [PlatformDemoRequestController::class, 'markContacted'])
+            ->middleware('platform.permission:platform.demo-requests.manage')
+            ->name('demo-requests.contacted');
 
-        Route::get('/plans', [PlatformPlanController::class, 'index'])->name('plans.index');
-        Route::post('/plans', [PlatformPlanController::class, 'store'])->name('plans.store');
-        Route::put('/plans/{plan}', [PlatformPlanController::class, 'update'])->name('plans.update');
+        Route::get('/plans', [PlatformPlanController::class, 'index'])
+            ->middleware('platform.permission:platform.plans.view')
+            ->name('plans.index');
+        Route::post('/plans', [PlatformPlanController::class, 'store'])
+            ->middleware('platform.permission:platform.plans.manage')
+            ->name('plans.store');
+        Route::put('/plans/{plan}', [PlatformPlanController::class, 'update'])
+            ->middleware('platform.permission:platform.plans.manage')
+            ->name('plans.update');
 
-        Route::get('/invoices', [PlatformInvoiceController::class, 'index'])->name('invoices.index');
-        Route::post('/invoices', [PlatformInvoiceController::class, 'store'])->name('invoices.store');
-        Route::post('/invoices/{invoice}/paid', [PlatformInvoiceController::class, 'markPaid'])->name('invoices.paid');
-        Route::post('/invoices/{invoice}/void', [PlatformInvoiceController::class, 'void'])->name('invoices.void');
+        Route::get('/invoices', [PlatformInvoiceController::class, 'index'])
+            ->middleware('platform.permission:platform.billing.view')
+            ->name('invoices.index');
+        Route::post('/invoices', [PlatformInvoiceController::class, 'store'])
+            ->middleware('platform.permission:platform.billing.manage')
+            ->name('invoices.store');
+        Route::post('/invoices/{invoice}/paid', [PlatformInvoiceController::class, 'markPaid'])
+            ->middleware('platform.permission:platform.billing.manage')
+            ->name('invoices.paid');
+        Route::post('/invoices/{invoice}/void', [PlatformInvoiceController::class, 'void'])
+            ->middleware('platform.permission:platform.billing.manage')
+            ->name('invoices.void');
+
+        Route::get('/support', [PlatformSupportTicketController::class, 'index'])
+            ->middleware('platform.permission:platform.support.view')
+            ->name('support.index');
+        Route::get('/support/{ticket}', [PlatformSupportTicketController::class, 'show'])
+            ->middleware('platform.permission:platform.support.view')
+            ->name('support.show');
+        Route::post('/support/{ticket}/reply', [PlatformSupportTicketController::class, 'reply'])
+            ->middleware('platform.permission:platform.support.manage')
+            ->name('support.reply');
+        Route::post('/support/{ticket}/status', [PlatformSupportTicketController::class, 'updateStatus'])
+            ->middleware('platform.permission:platform.support.manage')
+            ->name('support.status');
+
+        // MS3: platform operator directory and access control.
+        Route::get('/users', [PlatformUserController::class, 'index'])
+            ->middleware('platform.permission:platform.users.view')
+            ->name('users.index');
+        Route::post('/users', [PlatformUserController::class, 'store'])
+            ->middleware('platform.permission:platform.users.manage')
+            ->name('users.store');
+        Route::put('/users/{user}/role', [PlatformUserController::class, 'updateRole'])
+            ->middleware('platform.permission:platform.users.manage')
+            ->name('users.role');
+        Route::post('/users/{user}/status', [PlatformUserController::class, 'updateStatus'])
+            ->middleware('platform.permission:platform.users.manage')
+            ->name('users.status');
+        Route::post('/users/{user}/invite', [PlatformUserController::class, 'resendInvitation'])
+            ->middleware('platform.permission:platform.users.manage')
+            ->name('users.invite');
+
+        // MS5: immutable audit trail and security posture.
+        Route::get('/audit', [PlatformAuditController::class, 'index'])
+            ->middleware('platform.permission:platform.audit.view')
+            ->name('audit.index');
+        Route::get('/audit/{auditLog}', [PlatformAuditController::class, 'show'])
+            ->middleware('platform.permission:platform.audit.view')
+            ->name('audit.show');
+
+        // MS4: database-backed platform settings.
+        Route::get('/settings', [PlatformSettingController::class, 'index'])
+            ->middleware('platform.permission:platform.settings.manage')
+            ->name('settings.index');
+        Route::put('/settings', [PlatformSettingController::class, 'update'])
+            ->middleware('platform.permission:platform.settings.manage')
+            ->name('settings.update');
+        Route::post('/settings/reset', [PlatformSettingController::class, 'reset'])
+            ->middleware('platform.permission:platform.settings.manage')
+            ->name('settings.reset');
     });
-
     // Standalone "create" pages were replaced by Bootstrap modals on each index page.
     Route::get('/{module}/create', fn () => abort(404))
         ->whereIn('module', [

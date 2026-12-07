@@ -220,6 +220,12 @@
                 <span class="item-text">{{ __('Notices') }}</span>
             </a>
 
+            <!-- Platform support inbox -->
+            <a href="{{ route('support.index') }}" class="sidebar-item {{ request()->routeIs('support.*') ? 'active' : '' }}">
+                <i class="bi bi-life-preserver item-icon text-teal-400"></i>
+                <span class="item-text">{{ __('Support') }}</span>
+            </a>
+
             <!-- 11. Study Materials -->
             <a href="{{ route('study-materials.index') }}" class="sidebar-item {{ request()->routeIs('study-materials.*') ? 'active' : '' }}">
                 <i class="bi bi-cloud-arrow-down item-icon text-fuchsia-400"></i>

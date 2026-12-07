@@ -1,14 +1,19 @@
 <?php
 
+use App\Http\Middleware\AuditTenantBypass;
 use App\Http\Middleware\EnsurePermission;
 use App\Http\Middleware\EnsurePlanFeature;
 use App\Http\Middleware\EnsurePlatformAdmin;
+use App\Http\Middleware\EnsurePlatformPermission;
 use App\Http\Middleware\EnsureSubscriptionActive;
+use App\Http\Middleware\EnsureTenantActive;
 use App\Http\Middleware\EnforcePlanLimit;
 use App\Http\Middleware\ForceHttps;
 use App\Http\Middleware\MergeCleanParams;
+use App\Http\Middleware\ResolveTenantDomain;
 use App\Http\Middleware\SetBranchScope;
 use App\Http\Middleware\SetInstituteScope;
+use App\Http\Middleware\SetLocale;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -33,10 +38,14 @@ return Application::configure(basePath: dirname(__DIR__))
         // Student/Transaction filters every query to that branch only.
         // Appended to the web group so it runs after StartSession/auth.
         $middleware->web(append: [
+            SetLocale::class,
+            ResolveTenantDomain::class,
             SetInstituteScope::class,
             SetBranchScope::class,
+            EnsureTenantActive::class,
             EnsureSubscriptionActive::class,
             MergeCleanParams::class,
+            AuditTenantBypass::class,
         ]);
 
         // Payment gateways POST to these URLs without a Laravel CSRF token.
@@ -53,6 +62,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'plan.limit' => EnforcePlanLimit::class,
             'plan.feature' => EnsurePlanFeature::class,
             'platform' => EnsurePlatformAdmin::class,
+            'platform.permission' => EnsurePlatformPermission::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

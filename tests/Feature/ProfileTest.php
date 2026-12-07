@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\EmployeeProfile;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -41,6 +42,58 @@ class ProfileTest extends TestCase
         $this->assertSame('Test User', $user->name);
         $this->assertSame('test@example.com', $user->email);
         $this->assertNull($user->email_verified_at);
+    }
+
+    public function test_profile_page_renders_hr_and_contact_details(): void
+    {
+        $user = User::factory()->create([
+            'designation' => 'Senior Trainer',
+            'phone' => '01700000000',
+        ]);
+
+        EmployeeProfile::create([
+            'institute_id' => $user->institute_id,
+            'user_id' => $user->id,
+            'employee_code' => 'EMP-0042',
+            'department' => 'Training',
+            'basic_salary' => 50000,
+            'house_allowance' => 5000,
+        ]);
+
+        $response = $this
+            ->actingAs($user)
+            ->get('/profile');
+
+        $response
+            ->assertOk()
+            ->assertSee('Senior Trainer')
+            ->assertSee('01700000000')
+            ->assertSee('EMP-0042')
+            ->assertSee('Training')
+            ->assertSee('55,000.00');
+    }
+
+    public function test_contact_details_can_be_updated(): void
+    {
+        $user = User::factory()->create();
+
+        $response = $this
+            ->actingAs($user)
+            ->patch('/profile', [
+                'name' => $user->name,
+                'email' => $user->email,
+                'phone' => '01812345678',
+                'designation' => 'Coordinator',
+            ]);
+
+        $response
+            ->assertSessionHasNoErrors()
+            ->assertRedirect('/profile');
+
+        $user->refresh();
+
+        $this->assertSame('01812345678', $user->phone);
+        $this->assertSame('Coordinator', $user->designation);
     }
 
     public function test_email_verification_status_is_unchanged_when_the_email_address_is_unchanged(): void

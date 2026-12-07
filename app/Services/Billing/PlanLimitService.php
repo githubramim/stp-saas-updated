@@ -6,13 +6,20 @@ use App\Models\Institute;
 use App\Models\Plan;
 use App\Models\Subscription;
 use App\Models\UsageRecord;
+use App\Services\Platform\PlatformSettingService;
 
 /**
  * Resolves a tenant's current plan and compares live usage with its limits.
+ *
+ * MS4 adds an optional platform-wide ceiling per metric on top of the plan
+ * limit. When no ceiling is configured the plan value is used unchanged.
  */
 class PlanLimitService
 {
-    public function __construct(private readonly UsageService $usage) {}
+    public function __construct(
+        private readonly UsageService $usage,
+        private readonly PlatformSettingService $settings,
+    ) {}
 
     public function currentSubscription(Institute $institute): ?Subscription
     {
@@ -48,7 +55,7 @@ class PlanLimitService
             UsageRecord::METRIC_STORAGE_MB,
             UsageRecord::METRIC_SMS,
         ] as $metric) {
-            $limit = $plan?->limit($metric);
+            $limit = $this->effectiveLimit($plan, $metric);
             $used = (int) ($usage[$metric] ?? 0);
 
             $summary[$metric] = [
@@ -74,7 +81,7 @@ class PlanLimitService
      */
     public function canAdd(Institute $institute, string $metric, int $amount = 1): bool
     {
-        $limit = $this->currentPlan($institute)?->limit($metric);
+        $limit = $this->effectiveLimit($this->currentPlan($institute), $metric);
 
         if ($limit === null) {
             return true;
@@ -88,7 +95,7 @@ class PlanLimitService
     public function limitMessage(Institute $institute, string $metric): string
     {
         $plan = $this->currentPlan($institute);
-        $limit = $plan?->limit($metric);
+        $limit = $this->effectiveLimit($plan, $metric);
         $label = config('billing.metrics.'.$metric, ucfirst($metric));
 
         if ($limit === null) {
@@ -101,5 +108,21 @@ class PlanLimitService
             number_format($limit),
             strtolower($label)
         );
+    }
+
+    /**
+     * Plan limit, tightened by an optional platform-wide ceiling. A null plan
+     * limit still means unlimited unless a ceiling is configured.
+     */
+    private function effectiveLimit(?Plan $plan, string $metric): ?int
+    {
+        $planLimit = $plan?->limit($metric);
+        $cap = $this->settings->limitCap($metric);
+
+        if ($cap === null) {
+            return $planLimit;
+        }
+
+        return $planLimit === null ? $cap : min($planLimit, $cap);
     }
 }

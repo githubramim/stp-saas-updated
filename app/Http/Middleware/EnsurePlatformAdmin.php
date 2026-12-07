@@ -17,7 +17,11 @@ class EnsurePlatformAdmin
     {
         $user = $request->user();
 
-        abort_unless($user && $user->isSuperAdmin(), 403, 'Platform administrator access required.');
+        abort_unless(
+            $user && $user->isSuperAdmin() && $user->isPlatformActive(),
+            403,
+            'Platform administrator access required.'
+        );
 
         return $next($request);
     }

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Branch;
 use App\Models\Institute;
+use App\Models\PlatformAuditLog;
 use App\Models\TenantDeletion;
 use App\Models\User;
 use App\Services\Ops\DatabaseBackupService;
@@ -115,7 +116,7 @@ class Part3OperationsTest extends TestCase
         $this->assertArrayNotHasKey('remember_token', $payload['users'][0]);
     }
 
-    public function test_deleting_a_tenant_requires_the_matching_code_and_writes_an_audit_row(): void
+    public function test_deleting_a_tenant_requires_the_matching_code_and_uses_a_retention_window(): void
     {
         [$institute] = $this->makeTenant();
         $super = $this->makeSuperAdmin();
@@ -124,18 +125,59 @@ class Part3OperationsTest extends TestCase
             ->delete(route('platform.tenants.destroy', $institute), ['confirm_code' => 'WRONG'])
             ->assertRedirect();
 
-        $this->assertDatabaseHas('institutes', ['id' => $institute->id]);
+        $this->assertDatabaseHas('institutes', ['id' => $institute->id, 'deleted_at' => null]);
 
         $this->actingAs($super)
             ->delete(route('platform.tenants.destroy', $institute), ['confirm_code' => $institute->code])
             ->assertRedirect(route('platform.tenants.index'));
 
+        // The tenant is soft-deleted: the row, its users and data are retained
+        // for the configured window and can still be restored.
+        $this->assertSoftDeleted('institutes', ['id' => $institute->id]);
+        $this->assertDatabaseHas('users', ['institute_id' => $institute->id]);
+        $this->assertDatabaseHas('platform_audit_logs', [
+            'institute_id' => $institute->id,
+            'action' => 'tenant.deleted',
+        ]);
+
+        $trashed = Institute::withTrashed()->findOrFail($institute->id);
+        $this->assertNotNull($trashed->purge_after);
+
+        // Purging before the retention window elapses is refused.
+        $this->actingAs($super)
+            ->delete(route('platform.tenants.purge', $trashed), ['confirm_code' => $institute->code])
+            ->assertRedirect();
+        $this->assertDatabaseHas('institutes', ['id' => $institute->id]);
+
+        // After the window an owner can erase it permanently.
+        $this->travel(31)->days();
+
+        $this->actingAs($super)
+            ->delete(route('platform.tenants.purge', $trashed), ['confirm_code' => $institute->code])
+            ->assertRedirect(route('platform.tenants.index'));
+
         $this->assertDatabaseMissing('institutes', ['id' => $institute->id]);
         $this->assertDatabaseMissing('users', ['institute_id' => $institute->id]);
+        $this->assertDatabaseHas('platform_audit_logs', ['action' => 'tenant.purged']);
 
         $audit = TenantDeletion::where('institute_id', $institute->id)->firstOrFail();
         $this->assertSame($institute->code, $audit->institute_code);
         $this->assertSame($super->id, $audit->deleted_by);
+    }
+
+    public function test_tenant_audit_rows_are_immutable(): void
+    {
+        [$institute] = $this->makeTenant();
+        $super = $this->makeSuperAdmin();
+
+        $this->actingAs($super)
+            ->delete(route('platform.tenants.destroy', $institute), ['confirm_code' => $institute->code]);
+
+        $log = PlatformAuditLog::where('action', 'tenant.deleted')->firstOrFail();
+
+        $this->expectException(\LogicException::class);
+
+        $log->update(['description' => 'tampered']);
     }
 
     /**

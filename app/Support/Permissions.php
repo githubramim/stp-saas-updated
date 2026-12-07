@@ -20,7 +20,7 @@ class Permissions
         }
 
         if (method_exists($user, 'isSuperAdmin') && $user->isSuperAdmin()) {
-            return true;
+            return ! method_exists($user, 'isPlatformActive') || $user->isPlatformActive();
         }
 
         $abilities = self::abilitiesFor($user);

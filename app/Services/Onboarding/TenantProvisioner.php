@@ -9,6 +9,7 @@ use App\Models\TaxRate;
 use App\Models\User;
 use App\Services\AccountingService;
 use App\Services\Billing\SubscriptionService;
+use App\Services\Tenancy\TenantDomainService;
 use App\Support\TenantContext;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -26,6 +27,7 @@ class TenantProvisioner
     public function __construct(
         private readonly AccountingService $accounting,
         private readonly SubscriptionService $subscriptions,
+        private readonly TenantDomainService $domains,
     ) {}
 
     /**
@@ -46,9 +48,14 @@ class TenantProvisioner
             $institute = Institute::create([
                 'name' => $data['institute_name'],
                 'code' => strtoupper($data['institute_code']),
+                'subdomain' => $this->domains->suggestSubdomain(
+                    $data['institute_name'],
+                    $data['institute_code']
+                ),
                 'mobile' => $data['mobile'],
                 'email' => $data['email'],
                 'status' => 'active',
+                'created_by' => $data['created_by'] ?? null,
                 'settings' => [
                     'timezone' => config('app.timezone'),
                     'locale' => config('app.locale'),

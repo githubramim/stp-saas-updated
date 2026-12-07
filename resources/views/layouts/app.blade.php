@@ -51,6 +51,17 @@
                     </div>
 
                     <div class="flex shrink-0 items-center gap-2 sm:gap-3">
+                        <form method="POST" action="{{ route('locale.update') }}" class="m-0">
+                            @csrf
+                            <select name="locale" onchange="this.form.submit()"
+                                    class="rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-semibold text-slate-600 focus:border-indigo-300 focus:outline-none"
+                                    aria-label="{{ __('Language') }}">
+                                @foreach(config('app.available_locales', ['en' => 'English']) as $code => $label)
+                                    <option value="{{ $code }}" @selected(app()->getLocale() === $code)>{{ $label }}</option>
+                                @endforeach
+                            </select>
+                        </form>
+
                         <x-theme-toggle />
 
                         @php($branchCtx = \App\Support\BranchContext::current(Auth::user()))

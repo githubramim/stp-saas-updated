@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Platform;
 use App\Http\Controllers\Controller;
 use App\Models\Plan;
 use App\Models\Subscription;
+use App\Services\Platform\PlatformAuditService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -12,6 +13,8 @@ use Illuminate\View\View;
 
 class PlanController extends Controller
 {
+    public function __construct(private readonly PlatformAuditService $audit) {}
+
     public function index(): View
     {
         $plans = Plan::query()
@@ -35,13 +38,33 @@ class PlanController extends Controller
     {
         $plan = Plan::create($this->validated($request));
 
+        $this->audit->record(
+            'platform.plan.created',
+            null,
+            'Subscription plan created.',
+            newValues: $plan->only(['name', 'code', 'price', 'billing_interval']),
+            targetType: 'plan',
+            targetId: $plan->id,
+        );
+
         return redirect()->route('platform.plans.index')
             ->with('success', $plan->name.' plan created.');
     }
 
     public function update(Request $request, Plan $plan): RedirectResponse
     {
+        $old = $plan->only(['name', 'code', 'price', 'billing_interval', 'max_students', 'max_users', 'is_active']);
         $plan->update($this->validated($request, $plan));
+
+        $this->audit->record(
+            'platform.plan.updated',
+            null,
+            'Subscription plan updated.',
+            $old,
+            $plan->only(['name', 'code', 'price', 'billing_interval', 'max_students', 'max_users', 'is_active']),
+            'plan',
+            $plan->id,
+        );
 
         return redirect()->route('platform.plans.index')
             ->with('success', $plan->name.' plan updated.');

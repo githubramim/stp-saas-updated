@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\Onboarding\TenantProvisioner;
+use App\Services\Tenancy\TenantDomainService;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -19,7 +20,7 @@ class RegisteredUserController extends Controller
         return view('auth.register');
     }
 
-    public function store(Request $request, TenantProvisioner $provisioner): RedirectResponse
+    public function store(Request $request, TenantProvisioner $provisioner, TenantDomainService $domains): RedirectResponse
     {
         $request->validate([
             'institute_name' => ['required', 'string', 'max:255'],
@@ -50,6 +51,11 @@ class RegisteredUserController extends Controller
 
         Auth::login($user);
 
-        return redirect(route('dashboard', absolute: false));
+        // When host-based tenancy is configured, send the new owner straight to
+        // their own workspace. Local/single-host installs keep the normal
+        // dashboard redirect.
+        $workspaceUrl = $domains->urlFor($result['institute']);
+
+        return redirect($workspaceUrl ?: route('dashboard', absolute: false));
     }
 }

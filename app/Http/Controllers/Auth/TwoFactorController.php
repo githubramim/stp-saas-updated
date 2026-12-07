@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\Platform\PlatformAuditService;
 use App\Support\TwoFactor;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -12,6 +13,8 @@ use Illuminate\Support\Facades\Auth;
 
 class TwoFactorController extends Controller
 {
+    public function __construct(private readonly PlatformAuditService $audit) {}
+
     public function show(Request $request): RedirectResponse|View
     {
         if (Auth::check() && ! $request->session()->has('two_factor.user_id')) {
@@ -43,16 +46,42 @@ class TwoFactorController extends Controller
             $this->forgetPending($request);
             TwoFactor::clear($user);
 
+            if ($user->isSuperAdmin()) {
+                $this->audit->authEvent(
+                    'platform.auth.two_factor_expired',
+                    'Platform operator two-factor challenge expired.',
+                    $user,
+                );
+            }
+
             return redirect()->route('login')->with('status', 'Verification expired. Please sign in again.');
         }
 
         if (! TwoFactor::verify($user, (string) $request->input('code'))) {
+            if ($user->isSuperAdmin()) {
+                $this->audit->authEvent(
+                    'platform.auth.two_factor_failed',
+                    'Platform operator two-factor verification failed.',
+                    $user,
+                    ['reason' => 'invalid_code'],
+                );
+            }
+
             return back()->withErrors(['code' => 'The verification code is invalid or has expired.']);
         }
 
         Auth::login($user);
         $this->forgetPending($request);
         $request->session()->regenerate();
+
+        if ($user->isSuperAdmin()) {
+            $this->audit->authEvent(
+                'platform.auth.login',
+                'Platform operator signed in.',
+                $user,
+                ['two_factor' => true],
+            );
+        }
 
         return redirect()->intended(route('dashboard', absolute: false));
     }

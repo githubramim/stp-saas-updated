@@ -7,6 +7,7 @@ use App\Models\Institute;
 use App\Models\PlatformInvoice;
 use App\Services\Billing\InvoiceService;
 use App\Services\Billing\SubscriptionService;
+use App\Services\Platform\PlatformAuditService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -16,6 +17,7 @@ class InvoiceController extends Controller
     public function __construct(
         private readonly InvoiceService $invoices,
         private readonly SubscriptionService $subscriptions,
+        private readonly PlatformAuditService $audit,
     ) {}
 
     public function index(Request $request): View
@@ -64,16 +66,39 @@ class InvoiceController extends Controller
             $subscription
         );
 
+        $this->audit->record(
+            'tenant.invoice.created',
+            $institute,
+            'Manual invoice created.',
+            newValues: ['number' => $invoice->number, 'total' => $invoice->total, 'currency' => $invoice->currency],
+            targetType: 'platform_invoice',
+            targetId: $invoice->id,
+        );
+
         return redirect()->route('platform.tenants.show', $institute)
             ->with('success', 'Manual invoice '.$invoice->number.' created.');
     }
 
     public function markPaid(PlatformInvoice $invoice): RedirectResponse
     {
+        $oldStatus = $invoice->status;
+
         $paid = $this->invoices->markPaid($invoice, [
             'gateway' => 'manual',
             'reference' => 'platform:'.auth()->id(),
         ]);
+
+        if ($paid) {
+            $this->audit->record(
+                'tenant.invoice.paid',
+                $invoice->institute,
+                'Invoice marked as paid.',
+                ['status' => $oldStatus],
+                ['status' => 'paid'],
+                'platform_invoice',
+                $invoice->id,
+            );
+        }
 
         return back()->with(
             $paid ? 'success' : 'error',
@@ -83,7 +108,21 @@ class InvoiceController extends Controller
 
     public function void(PlatformInvoice $invoice): RedirectResponse
     {
+        $oldStatus = $invoice->status;
+
         $voided = $this->invoices->markVoid($invoice);
+
+        if ($voided) {
+            $this->audit->record(
+                'tenant.invoice.voided',
+                $invoice->institute,
+                'Invoice voided.',
+                ['status' => $oldStatus],
+                ['status' => 'void'],
+                'platform_invoice',
+                $invoice->id,
+            );
+        }
 
         return back()->with(
             $voided ? 'success' : 'error',

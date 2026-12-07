@@ -37,6 +37,7 @@ class SuperAdminSeeder extends Seeder
             'role' => 'admin',
             'institute_id' => $institute->id,
             'is_super_admin' => true,
+            'platform_role' => 'owner',
         ])->save();
     }
 }

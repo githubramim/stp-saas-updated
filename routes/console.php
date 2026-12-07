@@ -51,3 +51,9 @@ Schedule::command('ops:restore-drill')
 Schedule::command('compliance:prune-audit-logs')
     ->dailyAt('04:30')
     ->withoutOverlapping();
+
+// Tenant deletion retention: permanently erase tenants whose soft-delete
+// window has elapsed. Performs an audited, irreversible purge.
+Schedule::command('tenants:purge')
+    ->dailyAt('05:00')
+    ->withoutOverlapping();

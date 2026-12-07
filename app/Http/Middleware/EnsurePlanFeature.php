@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\Subscription;
+use App\Services\Platform\PlatformSettingService;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -22,6 +23,21 @@ class EnsurePlanFeature
 
         if (! $user || $user->isSuperAdmin() || ! $user->institute_id) {
             return $next($request);
+        }
+
+        // MS4 platform-wide module toggle. This is checked before the plan so
+        // an operator can pull a misbehaving module for every tenant at once.
+        if (! app(PlatformSettingService::class)->moduleEnabled($feature)) {
+            $label = config('billing.features.'.$feature, ucfirst(str_replace('_', ' ', $feature)));
+            $message = __('The :module module is temporarily unavailable. Please try again later.', [
+                'module' => $label,
+            ]);
+
+            if ($request->expectsJson()) {
+                abort(403, $message);
+            }
+
+            return redirect()->route('dashboard')->with('error', $message);
         }
 
         $subscription = Subscription::withoutGlobalScope('institute')

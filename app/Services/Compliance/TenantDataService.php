@@ -35,7 +35,7 @@ class TenantDataService
      */
     public function export(int $instituteId): array
     {
-        $institute = Institute::withoutGlobalScope('institute')->find($instituteId);
+        $institute = Institute::withoutGlobalScope('institute')->withTrashed()->find($instituteId);
 
         if (! $institute) {
             throw new RuntimeException('Institute not found.');
@@ -101,8 +101,9 @@ class TenantDataService
             TenantDeletion::create($snapshot);
 
             // Deleting the institute cascades every tenant-owned row. Users are
-            // nullOnDelete, so remove them explicitly afterwards.
-            $institute->delete();
+            // nullOnDelete, so remove them explicitly afterwards. forceDelete
+            // is required because the model is now soft-delete aware.
+            $institute->forceDelete();
 
             foreach (array_chunk($userIds, 500) as $chunk) {
                 User::withoutGlobalScope('institute')
@@ -119,10 +120,15 @@ class TenantDataService
      */
     public function tenantTables(): array
     {
+        $excluded = array_merge(
+            ['institutes', 'users'],
+            (array) config('compliance.export.excluded_tables', [])
+        );
+
         return collect(Schema::getTables())
             ->map(fn ($table) => is_array($table) ? ($table['name'] ?? null) : $table)
             ->filter()
-            ->reject(fn (string $table) => in_array($table, ['institutes', 'users'], true))
+            ->reject(fn (string $table) => in_array($table, $excluded, true))
             ->filter(fn (string $table) => in_array('institute_id', Schema::getColumnListing($table), true))
             ->sort()
             ->values()

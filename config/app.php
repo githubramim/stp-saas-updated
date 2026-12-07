@@ -69,6 +69,34 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Display Timezone
+    |--------------------------------------------------------------------------
+    |
+    | Timestamps stay stored in UTC (changing the app timezone would reinterpret
+    | existing rows). UI-facing dates are rendered in the operating timezone,
+    | which is Asia/Dhaka for this product.
+    |
+    */
+
+    'display_timezone' => env('APP_DISPLAY_TIMEZONE', 'Asia/Dhaka'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Available Locales
+    |--------------------------------------------------------------------------
+    |
+    | Every UI string ships with English and Bangla translations. Users can
+    | switch language from the header; the choice is kept in the session.
+    |
+    */
+
+    'available_locales' => [
+        'en' => 'English',
+        'bn' => 'বাংলা',
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Locale Configuration
     |--------------------------------------------------------------------------
     |

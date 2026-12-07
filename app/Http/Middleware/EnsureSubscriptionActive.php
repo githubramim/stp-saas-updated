@@ -33,6 +33,7 @@ class EnsureSubscriptionActive
         'two-factor.*',
         'platform.*',
         'impersonation.*',
+        'support.*',
         'webhooks.*',
         'ui.*',
     ];

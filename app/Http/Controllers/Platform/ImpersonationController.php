@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Platform;
 use App\Http\Controllers\Controller;
 use App\Models\Institute;
 use App\Models\User;
+use App\Services\Platform\PlatformAuditService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -15,6 +16,8 @@ use Illuminate\Support\Facades\Auth;
  */
 class ImpersonationController extends Controller
 {
+    public function __construct(private readonly PlatformAuditService $audit) {}
+
     public function start(Request $request, Institute $institute): RedirectResponse
     {
         $owner = User::withoutGlobalScope('institute')
@@ -29,6 +32,13 @@ class ImpersonationController extends Controller
         }
 
         $originalId = Auth::id();
+
+        $this->audit->record(
+            'tenant.impersonation.started',
+            $institute,
+            'Platform operator started impersonating the tenant owner.',
+            ['impersonated_user_id' => $owner->id],
+        );
 
         Auth::login($owner);
         $request->session()->regenerate();
@@ -49,6 +59,13 @@ class ImpersonationController extends Controller
         $original = User::withoutGlobalScope('institute')->find($originalId);
 
         abort_unless($original && $original->isSuperAdmin(), 403);
+
+        $this->audit->record(
+            'tenant.impersonation.stopped',
+            Auth::user()?->institute,
+            'Platform operator stopped impersonating the tenant owner.',
+            ['impersonated_user_id' => Auth::id()],
+        );
 
         Auth::login($original);
         $request->session()->forget('impersonator_id');

@@ -4,14 +4,19 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
+use App\Models\User;
+use App\Services\Platform\PlatformAuditService;
 use App\Support\TwoFactor;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class AuthenticatedSessionController extends Controller
 {
+    public function __construct(private readonly PlatformAuditService $audit) {}
+
     /**
      * Display the login view.
      */
@@ -25,7 +30,13 @@ class AuthenticatedSessionController extends Controller
      */
     public function store(LoginRequest $request): RedirectResponse
     {
-        $request->authenticate();
+        try {
+            $request->authenticate();
+        } catch (ValidationException $exception) {
+            $this->recordFailedLogin($request);
+
+            throw $exception;
+        }
 
         $user = $request->user();
 
@@ -49,6 +60,15 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerate();
 
+        if ($user->isSuperAdmin()) {
+            $this->audit->authEvent(
+                'platform.auth.login',
+                'Platform operator signed in.',
+                $user,
+                ['two_factor' => false],
+            );
+        }
+
         return redirect()->intended(route('dashboard', absolute: false));
     }
 
@@ -57,6 +77,16 @@ class AuthenticatedSessionController extends Controller
      */
     public function destroy(Request $request): RedirectResponse
     {
+        $user = $request->user();
+
+        if ($user?->isSuperAdmin()) {
+            $this->audit->authEvent(
+                'platform.auth.logout',
+                'Platform operator signed out.',
+                $user,
+            );
+        }
+
         Auth::guard('web')->logout();
 
         $request->session()->invalidate();
@@ -64,5 +94,35 @@ class AuthenticatedSessionController extends Controller
         $request->session()->regenerateToken();
 
         return redirect('/');
+    }
+
+    /**
+     * Record a failed sign-in only when the attempted account is a platform
+     * operator. Tenant sign-in failures are handled by the tenant auth layer and
+     * must not flood the platform audit trail.
+     */
+    private function recordFailedLogin(Request $request): void
+    {
+        $email = strtolower(trim((string) $request->input('email')));
+
+        if ($email === '') {
+            return;
+        }
+
+        $user = User::withoutGlobalScope('institute')
+            ->where('email', $email)
+            ->first();
+
+        if (! $user?->isSuperAdmin()) {
+            return;
+        }
+
+        $this->audit->authEvent(
+            'platform.auth.login_failed',
+            'Platform operator sign-in failed.',
+            $user,
+            ['email' => $email, 'reason' => 'invalid_credentials'],
+            $email,
+        );
     }
 }

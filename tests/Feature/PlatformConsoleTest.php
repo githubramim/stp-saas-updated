@@ -40,6 +40,23 @@ class PlatformConsoleTest extends TestCase
             ->assertSee($institute->name);
     }
 
+    public function test_platform_dashboard_shows_revenue_health_and_top_centers(): void
+    {
+        [$institute] = $this->makeTenant('METRIC');
+        $plan = $this->makePlan(['name' => 'Metric Plan', 'price' => 1200]);
+        $this->makeSubscription($institute, $plan);
+        $super = $this->makeSuperAdmin();
+
+        $this->actingAs($super)->get('/platform')
+            ->assertOk()
+            ->assertSee('Annual recurring revenue')
+            ->assertSee('Churn rate (30 days)')
+            ->assertSee('Top performing centers')
+            ->assertSee('Server health &amp; backups', false)
+            ->assertSee('Subscription expiry alerts')
+            ->assertSee($institute->name);
+    }
+
     public function test_platform_can_change_a_tenant_plan_and_records_a_paid_invoice(): void
     {
         [$institute] = $this->makeTenant('CHANGE');

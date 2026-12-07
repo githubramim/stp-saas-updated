@@ -4,12 +4,15 @@ namespace App\Http\Controllers\Platform;
 
 use App\Http\Controllers\Controller;
 use App\Models\DemoRequest;
+use App\Services\Platform\PlatformAuditService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class DemoRequestController extends Controller
 {
+    public function __construct(private readonly PlatformAuditService $audit) {}
+
     public function index(Request $request): View
     {
         $status = (string) $request->query('status');
@@ -33,7 +36,18 @@ class DemoRequestController extends Controller
 
     public function markContacted(DemoRequest $demoRequest): RedirectResponse
     {
+        $oldStatus = $demoRequest->status;
         $demoRequest->markContacted();
+
+        $this->audit->record(
+            'platform.demo_request.contacted',
+            null,
+            'Demo request marked as contacted.',
+            ['status' => $oldStatus],
+            ['status' => $demoRequest->status],
+            'demo_request',
+            $demoRequest->id,
+        );
 
         return back()->with('success', $demoRequest->institute_name.' marked as contacted.');
     }

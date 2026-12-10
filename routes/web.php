@@ -26,8 +26,10 @@ use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\PbtmController;
 use App\Http\Controllers\Platform\AuditController as PlatformAuditController;
+use App\Http\Controllers\Platform\AnnouncementController as PlatformAnnouncementController;
 use App\Http\Controllers\Platform\DashboardController as PlatformDashboardController;
 use App\Http\Controllers\Platform\DemoRequestController as PlatformDemoRequestController;
+use App\Http\Controllers\Platform\HealthController as PlatformHealthController;
 use App\Http\Controllers\Platform\ImpersonationController as PlatformImpersonationController;
 use App\Http\Controllers\Platform\InvoiceController as PlatformInvoiceController;
 use App\Http\Controllers\Platform\PlanController as PlatformPlanController;
@@ -169,6 +171,8 @@ Route::middleware('auth')->group(function () {
     Route::get('/support/{ticket}', [SupportTicketController::class, 'show'])->name('support.show');
     Route::post('/support/{ticket}/reply', [SupportTicketController::class, 'reply'])->name('support.reply');
     Route::post('/support/{ticket}/close', [SupportTicketController::class, 'close'])->name('support.close');
+    Route::post('/support/announcements/{announcement}/read', [SupportTicketController::class, 'markAnnouncementRead'])
+        ->name('support.announcements.read');
 
     Route::get('/dashboard', function () {
         $institute = Auth::user()->institute;
@@ -429,9 +433,38 @@ Route::middleware('auth')->group(function () {
         Route::post('/support/{ticket}/reply', [PlatformSupportTicketController::class, 'reply'])
             ->middleware('platform.permission:platform.support.manage')
             ->name('support.reply');
+        Route::post('/support/{ticket}/internal-note', [PlatformSupportTicketController::class, 'internalNote'])
+            ->middleware('platform.permission:platform.support.manage')
+            ->name('support.internal-note');
+        Route::post('/support/{ticket}/assign', [PlatformSupportTicketController::class, 'assign'])
+            ->middleware('platform.permission:platform.support.manage')
+            ->name('support.assign');
+        Route::post('/support/{ticket}/priority', [PlatformSupportTicketController::class, 'updatePriority'])
+            ->middleware('platform.permission:platform.support.manage')
+            ->name('support.priority');
         Route::post('/support/{ticket}/status', [PlatformSupportTicketController::class, 'updateStatus'])
             ->middleware('platform.permission:platform.support.manage')
             ->name('support.status');
+
+        // MS7: tenant communication and broadcast announcements.
+        Route::get('/announcements', [PlatformAnnouncementController::class, 'index'])
+            ->middleware('platform.permission:platform.communication.view')
+            ->name('announcements.index');
+        Route::post('/announcements', [PlatformAnnouncementController::class, 'store'])
+            ->middleware('platform.permission:platform.communication.manage')
+            ->name('announcements.store');
+        Route::put('/announcements/{announcement}', [PlatformAnnouncementController::class, 'update'])
+            ->middleware('platform.permission:platform.communication.manage')
+            ->name('announcements.update');
+        Route::post('/announcements/{announcement}/publish', [PlatformAnnouncementController::class, 'publish'])
+            ->middleware('platform.permission:platform.communication.manage')
+            ->name('announcements.publish');
+        Route::post('/announcements/{announcement}/archive', [PlatformAnnouncementController::class, 'archive'])
+            ->middleware('platform.permission:platform.communication.manage')
+            ->name('announcements.archive');
+        Route::delete('/announcements/{announcement}', [PlatformAnnouncementController::class, 'destroy'])
+            ->middleware('platform.permission:platform.communication.manage')
+            ->name('announcements.destroy');
 
         // MS3: platform operator directory and access control.
         Route::get('/users', [PlatformUserController::class, 'index'])
@@ -468,6 +501,17 @@ Route::middleware('auth')->group(function () {
         Route::post('/settings/reset', [PlatformSettingController::class, 'reset'])
             ->middleware('platform.permission:platform.settings.manage')
             ->name('settings.reset');
+
+        // MS8: system health, queue observability and backup operations.
+        Route::get('/health', [PlatformHealthController::class, 'index'])
+            ->middleware('platform.permission:platform.health.view')
+            ->name('health.index');
+        Route::post('/health/backup', [PlatformHealthController::class, 'backup'])
+            ->middleware('platform.permission:platform.health.manage')
+            ->name('health.backup');
+        Route::post('/health/drill', [PlatformHealthController::class, 'drill'])
+            ->middleware('platform.permission:platform.health.manage')
+            ->name('health.drill');
     });
     // Standalone "create" pages were replaced by Bootstrap modals on each index page.
     Route::get('/{module}/create', fn () => abort(404))

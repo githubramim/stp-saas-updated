@@ -151,7 +151,16 @@ class AccountController extends Controller
         $sheets=SalarySheet::with('user')->where('institute_id',$this->instituteId())->where('month',$month)->orderByDesc('id')->get();
         $accounts=FinanceAccount::where('institute_id',$this->instituteId())->where('is_active',true)->orderBy('name')->get();
         $months=[]; for($i=0;$i<12;$i++){ $months[] = now()->subMonths($i)->format('Y-m'); }
-        $summary=['total'=>$sheets->sum('net_salary'),'paid'=>$sheets->where('status','paid')->sum('net_salary'),'due'=>$sheets->where('status','!=','paid')->sum('net_salary'),'count'=>$sheets->count()];
+        $paidSheets = $sheets->where('status', 'paid');
+        $dueSheets = $sheets->where('status', '!=', 'paid');
+        $summary=[
+            'total'=>$sheets->sum('net_salary'),
+            'paid'=>$paidSheets->sum('net_salary'),
+            'due'=>$dueSheets->sum('net_salary'),
+            'count'=>$sheets->count(),
+            'paid_count'=>$paidSheets->count(),
+            'due_count'=>$dueSheets->count(),
+        ];
         $existing=$sheets->keyBy('user_id');
         $lastBasics=SalarySheet::where('institute_id',$this->instituteId())->where('month','!=',$month)->get()->groupBy('user_id')->map(fn($g)=>optional($g->sortByDesc('month')->first())->basic_salary);
         return view('accounts.salaries', compact('month','employees','staff','sheets','accounts','months','summary','existing','lastBasics'));
@@ -166,17 +175,17 @@ class AccountController extends Controller
 
     public function profitLoss(Request $request){ $this->guard(); $from=$request->filled('from')?Carbon::parse($request->from):now()->startOfMonth(); $to=$request->filled('to')?Carbon::parse($request->to):now()->endOfMonth();
         $rows=Transaction::where('institute_id',$this->instituteId())->where('status','!=','void')->whereBetween('transaction_date',[$from->toDateString(),$to->toDateString()])->get();
-        $incomeRows=$rows->where('type','income')->groupBy('category')->map(fn($g,$k)=> (object)['category'=>$k,'total'=>$g->sum('amount')])->values();
-        $expenseRows=$rows->where('type','expense')->groupBy('category')->map(fn($g,$k)=> (object)['category'=>$k,'total'=>$g->sum('amount')])->values();
+        $incomeRows=$rows->where('type','income')->groupBy('category')->map(fn($g,$k)=> (object)['category'=>$k,'total'=>$g->sum('amount'),'entries'=>$g->count()])->values();
+        $expenseRows=$rows->where('type','expense')->groupBy('category')->map(fn($g,$k)=> (object)['category'=>$k,'total'=>$g->sum('amount'),'entries'=>$g->count()])->values();
         $income=$incomeRows->pluck('total','category'); $expense=$expenseRows->pluck('total','category');
         $incomeTotal=(float)$incomeRows->sum('total'); $expenseTotal=(float)$expenseRows->sum('total');
         $net=$incomeTotal-$expenseTotal; $margin=$incomeTotal>0?round(($net/$incomeTotal)*100,2):0;
-        $monthly = collect();
+        $monthly = [];
         $cursor=$from->copy()->startOfMonth(); $end=$to->copy()->startOfMonth();
         while($cursor <= $end){ $ms=$cursor->toDateString(); $me=$cursor->copy()->endOfMonth()->toDateString();
             $mi=(float)Transaction::where('institute_id',$this->instituteId())->where('status','!=','void')->where('type','income')->whereBetween('transaction_date',[$ms,$me])->sum('amount');
             $mx=(float)Transaction::where('institute_id',$this->instituteId())->where('status','!=','void')->where('type','expense')->whereBetween('transaction_date',[$ms,$me])->sum('amount');
-            $monthly->push((object)['label'=>$cursor->format('M Y'),'income'=>$mi,'expense'=>$mx,'net'=>$mi-$mx]); $cursor->addMonth(); }
+            $monthly[]=['label'=>$cursor->format('M Y'),'income'=>$mi,'expense'=>$mx,'net'=>$mi-$mx]; $cursor->addMonth(); }
         $period=$from->format('d M Y').' - '.$to->format('d M Y');
         return view('accounts.profit-loss', compact('from','to','income','expense','incomeRows','expenseRows','incomeTotal','expenseTotal','net','margin','monthly','period'));
     }

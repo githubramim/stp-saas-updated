@@ -8,13 +8,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class SupportTicketReply extends Model
 {
     protected $fillable = [
-        'ticket_id', 'user_id', 'body', 'is_staff',
+        'ticket_id', 'user_id', 'body', 'is_staff', 'is_internal',
     ];
 
     protected function casts(): array
     {
         return [
             'is_staff' => 'boolean',
+            'is_internal' => 'boolean',
         ];
     }
 

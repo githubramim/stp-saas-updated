@@ -48,6 +48,10 @@ return [
             'label' => 'Data & retention',
             'description' => 'Audit retention and tenant deletion safeguards.',
         ],
+        'support' => [
+            'label' => 'Support desk',
+            'description' => 'Response targets used by the support inbox and dashboard SLA alerts.',
+        ],
         'limits' => [
             'label' => 'Platform limit ceilings',
             'description' => 'Optional hard caps applied on top of every plan. Leave blank for no platform cap.',
@@ -169,6 +173,21 @@ return [
             'type' => 'boolean',
             'label' => 'Require code confirmation',
             'help' => 'Require the tenant code before soft deletion or purge.',
+        ],
+
+        'support.first_response_hours' => [
+            'group' => 'support',
+            'config' => 'platform_support.sla.first_response_hours',
+            'type' => 'integer',
+            'label' => 'First response target (hours)',
+            'help' => 'Open tickets without a staff reply after this many hours are flagged as overdue.',
+        ],
+        'support.resolution_hours' => [
+            'group' => 'support',
+            'config' => 'platform_support.sla.resolution_hours',
+            'type' => 'integer',
+            'label' => 'Resolution target (hours)',
+            'help' => 'Open tickets older than this are flagged as resolution overdue.',
         ],
 
         'limits.max_students' => [

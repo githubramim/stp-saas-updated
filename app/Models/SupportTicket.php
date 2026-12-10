@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToInstitute;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -69,13 +70,14 @@ class SupportTicket extends Model
 
     protected $fillable = [
         'institute_id', 'user_id', 'subject', 'message', 'category', 'priority',
-        'status', 'assigned_to', 'last_reply_at', 'resolved_at',
+        'status', 'assigned_to', 'last_reply_at', 'first_responded_at', 'resolved_at',
     ];
 
     protected function casts(): array
     {
         return [
             'last_reply_at' => 'datetime',
+            'first_responded_at' => 'datetime',
             'resolved_at' => 'datetime',
         ];
     }
@@ -105,9 +107,112 @@ class SupportTicket extends Model
         return $query->whereIn('status', [self::STATUS_OPEN, self::STATUS_PENDING]);
     }
 
+    public function scopeUnassigned(Builder $query): Builder
+    {
+        return $query->whereNull('assigned_to');
+    }
+
+    /**
+     * Open tickets that have never had a staff reply.
+     */
+    public function scopeAwaitingFirstResponse(Builder $query): Builder
+    {
+        return $query->open()->whereNull('first_responded_at');
+    }
+
     public function isOpen(): bool
     {
         return in_array($this->status, [self::STATUS_OPEN, self::STATUS_PENDING], true);
+    }
+
+    /**
+     * When the first staff reply is due, based on the platform SLA setting.
+     * Returns null for tickets that already received a response.
+     */
+    public function firstResponseDueAt(): ?CarbonInterface
+    {
+        if ($this->first_responded_at !== null || $this->created_at === null) {
+            return null;
+        }
+
+        $hours = max(1, (int) config('platform_support.sla.first_response_hours', 8));
+
+        return $this->created_at->copy()->addHours($hours);
+    }
+
+    public function isFirstResponseOverdue(): bool
+    {
+        if (! $this->isOpen() || $this->first_responded_at !== null) {
+            return false;
+        }
+
+        $dueAt = $this->firstResponseDueAt();
+
+        return $dueAt !== null && $dueAt->isPast();
+    }
+
+    /**
+     * Minutes between creation and the first staff reply, or null when the
+     * ticket has not been answered yet.
+     */
+    public function firstResponseMinutes(): ?int
+    {
+        if ($this->first_responded_at === null || $this->created_at === null) {
+            return null;
+        }
+
+        return max(0, (int) $this->created_at->diffInMinutes($this->first_responded_at));
+    }
+
+    /**
+     * resolution|first_response|met|none. Used for the operator SLA badge.
+     */
+    public function slaState(): string
+    {
+        if (! $this->isOpen()) {
+            return 'met';
+        }
+
+        if ($this->first_responded_at === null) {
+            return $this->isFirstResponseOverdue() ? 'overdue' : 'awaited';
+        }
+
+        $hours = max(1, (int) config('platform_support.sla.resolution_hours', 72));
+
+        return $this->created_at !== null && $this->created_at->copy()->addHours($hours)->isPast()
+            ? 'resolution'
+            : 'answered';
+    }
+
+    public function slaLabel(): string
+    {
+        return match ($this->slaState()) {
+            'overdue' => 'First response overdue',
+            'awaited' => 'First response due',
+            'answered' => 'First response sent',
+            'resolution' => 'Resolution overdue',
+            default => 'Within SLA',
+        };
+    }
+
+    public function slaTone(): string
+    {
+        return match ($this->slaState()) {
+            'overdue', 'resolution' => 'rose',
+            'awaited' => 'amber',
+            'answered' => 'sky',
+            default => 'emerald',
+        };
+    }
+
+    /**
+     * Record the first staff reply exactly once.
+     */
+    public function markFirstResponse(): void
+    {
+        if ($this->first_responded_at === null) {
+            $this->forceFill(['first_responded_at' => now()])->save();
+        }
     }
 
     public function statusLabel(): string

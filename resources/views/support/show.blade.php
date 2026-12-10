@@ -1,10 +1,10 @@
-<x-app-layout>
+﻿<x-app-layout>
     <x-slot name="header">
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="min-w-0">
                 <h2 class="truncate text-lg font-semibold leading-tight text-slate-800">{{ $ticket->subject }}</h2>
                 <p class="text-xs text-slate-400">
-                    {{ $ticket->categoryLabel() }} · {{ __('Opened') }} {{ $ticket->created_at?->format('d M Y, h:i A') }}
+                    {{ __($ticket->categoryLabel()) }} · {{ __('Opened') }} {{ $ticket->created_at?->timezone(config('app.display_timezone', 'Asia/Dhaka'))->format('d M Y, h:i A') }}
                 </p>
             </div>
             <a href="{{ route('support.index') }}" class="btn btn-outline-dark rounded-3">
@@ -22,13 +22,11 @@
             @endif
 
             <div class="mb-4 flex flex-wrap items-center gap-2">
-                <span class="inline-flex rounded-full px-3 py-1 text-[11px] font-bold uppercase
-                    {{ $ticket->statusTone() === 'emerald' ? 'bg-emerald-50 text-emerald-700' : ($ticket->statusTone() === 'amber' ? 'bg-amber-50 text-amber-700' : ($ticket->statusTone() === 'sky' ? 'bg-sky-50 text-sky-700' : 'bg-slate-100 text-slate-500')) }}">
-                    {{ $ticket->statusLabel() }}
+                <span class="inline-flex rounded-full px-3 py-1 text-[11px] font-bold uppercase {{ $ticket->statusTone() === 'emerald' ? 'bg-emerald-50 text-emerald-700' : ($ticket->statusTone() === 'amber' ? 'bg-amber-50 text-amber-700' : ($ticket->statusTone() === 'sky' ? 'bg-sky-50 text-sky-700' : 'bg-slate-100 text-slate-500')) }}">
+                    {{ __($ticket->statusLabel()) }}
                 </span>
-                <span class="inline-flex rounded-full px-3 py-1 text-[11px] font-bold uppercase
-                    {{ $ticket->priorityTone() === 'rose' ? 'bg-rose-50 text-rose-700' : ($ticket->priorityTone() === 'amber' ? 'bg-amber-50 text-amber-700' : ($ticket->priorityTone() === 'sky' ? 'bg-sky-50 text-sky-700' : 'bg-slate-100 text-slate-500')) }}">
-                    {{ $ticket->priorityLabel() }} {{ __('priority') }}
+                <span class="inline-flex rounded-full px-3 py-1 text-[11px] font-bold uppercase {{ $ticket->priorityTone() === 'rose' ? 'bg-rose-50 text-rose-700' : ($ticket->priorityTone() === 'amber' ? 'bg-amber-50 text-amber-700' : ($ticket->priorityTone() === 'sky' ? 'bg-sky-50 text-sky-700' : 'bg-slate-100 text-slate-500')) }}">
+                    {{ __($ticket->priorityLabel()) }} {{ __('priority') }}
                 </span>
                 @if($ticket->isOpen())
                     <form method="POST" action="{{ route('support.close', $ticket) }}" class="ms-auto" onsubmit="return confirm('{{ __('Close this request?') }}')">
@@ -48,27 +46,26 @@
                         </span>
                         <div>
                             <div class="text-sm font-bold text-slate-800">{{ $ticket->user?->name ?? __('Tenant user') }}</div>
-                            <div class="text-[11px] text-slate-400">{{ $ticket->created_at?->format('d M Y, h:i A') }}</div>
+                            <div class="text-[11px] text-slate-400">{{ $ticket->created_at?->timezone(config('app.display_timezone', 'Asia/Dhaka'))->format('d M Y, h:i A') }}</div>
                         </div>
                     </div>
                     <p class="whitespace-pre-line text-sm leading-relaxed text-slate-700">{{ $ticket->message }}</p>
                 </article>
 
-                @foreach($ticket->replies as $reply)
+                @foreach($replies as $reply)
                     <article class="rounded-2xl border p-5 shadow-sm {{ $reply->is_staff ? 'border-emerald-100 bg-emerald-50/40' : 'border-slate-200 bg-white' }}">
                         <div class="mb-2 flex items-center gap-2">
-                            <span class="flex h-9 w-9 items-center justify-center rounded-full text-sm font-black
-                                {{ $reply->is_staff ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600' }}">
+                            <span class="flex h-9 w-9 items-center justify-center rounded-full text-sm font-black {{ $reply->is_staff ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600' }}">
                                 {{ strtoupper(substr($reply->authorName(), 0, 1)) }}
                             </span>
                             <div>
                                 <div class="flex items-center gap-2 text-sm font-bold text-slate-800">
-                                    {{ $reply->authorName() }}
+                                    {{ $reply->is_staff ? __('TrainingPro support') : ($reply->user?->name ?? __('Tenant user')) }}
                                     @if($reply->is_staff)
                                         <span class="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-700">{{ __('Support') }}</span>
                                     @endif
                                 </div>
-                                <div class="text-[11px] text-slate-400">{{ $reply->created_at?->format('d M Y, h:i A') }}</div>
+                                <div class="text-[11px] text-slate-400">{{ $reply->created_at?->timezone(config('app.display_timezone', 'Asia/Dhaka'))->format('d M Y, h:i A') }}</div>
                             </div>
                         </div>
                         <p class="whitespace-pre-line text-sm leading-relaxed text-slate-700">{{ $reply->body }}</p>
@@ -89,7 +86,7 @@
                 </form>
             @else
                 <div class="mt-5 rounded-2xl border border-slate-200 bg-slate-50 px-5 py-4 text-sm text-slate-500">
-                    {{ __('This request is :status. Open a new request if you still need help.', ['status' => strtolower($ticket->statusLabel())]) }}
+                    {{ __('This request is :status. Open a new request if you still need help.', ['status' => strtolower(__($ticket->statusLabel()))]) }}
                 </div>
             @endif
         </div>

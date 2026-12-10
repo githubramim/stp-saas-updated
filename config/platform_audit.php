@@ -38,6 +38,11 @@ return [
             'icon' => 'bi-life-preserver',
             'prefixes' => ['tenant.support.', 'platform.demo_request.'],
         ],
+        'communication' => [
+            'label' => 'Communication',
+            'icon' => 'bi-megaphone',
+            'prefixes' => ['platform.announcement.'],
+        ],
         'billing' => [
             'label' => 'Billing',
             'icon' => 'bi-receipt',
@@ -47,6 +52,11 @@ return [
             'label' => 'Tenants',
             'icon' => 'bi-buildings',
             'prefixes' => ['tenant.'],
+        ],
+        'health' => [
+            'label' => 'System health',
+            'icon' => 'bi-heart-pulse',
+            'prefixes' => ['platform.health.'],
         ],
         'other' => [
             'label' => 'Other',
@@ -84,7 +94,16 @@ return [
 
         'tenant.support.replied' => 'Tenant support reply sent',
         'tenant.support.status_changed' => 'Tenant support status changed',
+        'tenant.support.assigned' => 'Support ticket assigned',
+        'tenant.support.priority_changed' => 'Support ticket priority changed',
+        'tenant.support.note_added' => 'Internal support note added',
         'platform.demo_request.contacted' => 'Demo request marked contacted',
+
+        'platform.announcement.created' => 'Platform announcement created',
+        'platform.announcement.updated' => 'Platform announcement updated',
+        'platform.announcement.published' => 'Platform announcement published',
+        'platform.announcement.archived' => 'Platform announcement archived',
+        'platform.announcement.deleted' => 'Platform announcement deleted',
 
         'platform.plan.created' => 'Platform plan created',
         'platform.plan.updated' => 'Platform plan updated',
@@ -96,6 +115,11 @@ return [
 
         'platform.setting.updated' => 'Platform setting updated',
         'platform.setting.reset' => 'Platform setting reset',
+
+        'platform.health.backup_created' => 'Manual database backup created',
+        'platform.health.backup_failed' => 'Manual database backup failed',
+        'platform.health.drill_passed' => 'Restore drill passed',
+        'platform.health.drill_failed' => 'Restore drill failed',
 
         'platform.audit.pruned' => 'Audit log pruned',
         'platform.security.tenant_bypass' => 'Super admin bypassed tenant isolation',

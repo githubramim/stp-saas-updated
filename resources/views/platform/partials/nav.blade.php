@@ -32,6 +32,12 @@
             @endif
         </a>
     @endif
+    @if(\App\Support\PlatformPermissions::allows(auth()->user(), 'platform.communication.view'))
+        <a href="{{ route('platform.announcements.index') }}"
+           class="inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold transition {{ request()->routeIs('platform.announcements.*') ? 'bg-slate-900 text-white shadow-sm' : 'border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900' }}">
+            <i class="bi bi-megaphone"></i> {{ __('Announcements') }}
+        </a>
+    @endif
     @if(\App\Support\PlatformPermissions::allows(auth()->user(), 'platform.demo-requests.view'))
         <a href="{{ route('platform.demo-requests.index') }}"
            class="inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold transition {{ request()->routeIs('platform.demo-requests.*') ? 'bg-slate-900 text-white shadow-sm' : 'border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900' }}">
@@ -48,6 +54,12 @@
         <a href="{{ route('platform.audit.index') }}"
            class="inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold transition {{ request()->routeIs('platform.audit.*') ? 'bg-slate-900 text-white shadow-sm' : 'border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900' }}">
             <i class="bi bi-shield-check"></i> {{ __('Audit & security') }}
+        </a>
+    @endif
+    @if(\App\Support\PlatformPermissions::allows(auth()->user(), 'platform.health.view'))
+        <a href="{{ route('platform.health.index') }}"
+           class="inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold transition {{ request()->routeIs('platform.health.*') ? 'bg-slate-900 text-white shadow-sm' : 'border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900' }}">
+            <i class="bi bi-heart-pulse"></i> {{ __('System health') }}
         </a>
     @endif
     @if(\App\Support\PlatformPermissions::allows(auth()->user(), 'platform.settings.manage'))

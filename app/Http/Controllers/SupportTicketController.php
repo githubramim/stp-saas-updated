@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\PlatformAnnouncement;
 use App\Models\SupportTicket;
 use App\Models\SupportTicketReply;
+use App\Services\Platform\PlatformAnnouncementService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -12,19 +14,27 @@ use Illuminate\View\View;
 /**
  * Tenant-facing support inbox. The institute global scope on SupportTicket
  * guarantees a tenant can only ever list, open or reply to its own tickets.
+ * Platform announcements are delivered through a per-tenant snapshot, so the
+ * tenant also sees the messages that were targeted at it when published.
  */
 class SupportTicketController extends Controller
 {
+    public function __construct(private readonly PlatformAnnouncementService $announcements) {}
+
     public function index(): View
     {
         $tickets = SupportTicket::query()
             ->with('user')
-            ->withCount('replies')
+            ->withCount(['replies as replies_count' => fn ($query) => $query->where('is_internal', false)])
             ->orderByDesc('last_reply_at')
             ->latest('id')
             ->paginate(15);
 
-        return view('support.index', compact('tickets'));
+        $institute = Auth::user()?->institute;
+        $announcements = $institute ? $this->announcements->forInstitute($institute) : collect();
+        $unreadAnnouncements = $institute ? $this->announcements->unreadCount($institute) : 0;
+
+        return view('support.index', compact('tickets', 'announcements', 'unreadAnnouncements'));
     }
 
     public function store(Request $request): RedirectResponse
@@ -46,14 +56,20 @@ class SupportTicketController extends Controller
         ]);
 
         return redirect()->route('support.show', $ticket)
-            ->with('success', 'Your support request has been submitted. The platform team will reply here.');
+            ->with('success', __('Your support request has been submitted. The platform team will reply here.'));
     }
 
     public function show(SupportTicket $ticket): View
     {
-        $ticket->load(['user', 'replies.user']);
+        $ticket->load('user');
 
-        return view('support.show', compact('ticket'));
+        // Internal operator notes are intentionally excluded from tenant views.
+        $replies = $ticket->replies()
+            ->with('user')
+            ->where('is_internal', false)
+            ->get();
+
+        return view('support.show', compact('ticket', 'replies'));
     }
 
     public function reply(Request $request, SupportTicket $ticket): RedirectResponse
@@ -75,7 +91,7 @@ class SupportTicketController extends Controller
             'resolved_at' => null,
         ])->save();
 
-        return redirect()->route('support.show', $ticket)->with('success', 'Reply sent.');
+        return redirect()->route('support.show', $ticket)->with('success', __('Reply sent.'));
     }
 
     public function close(SupportTicket $ticket): RedirectResponse
@@ -85,6 +101,17 @@ class SupportTicketController extends Controller
             'resolved_at' => now(),
         ])->save();
 
-        return redirect()->route('support.show', $ticket)->with('success', 'Ticket closed.');
+        return redirect()->route('support.show', $ticket)->with('success', __('Ticket closed.'));
+    }
+
+    public function markAnnouncementRead(PlatformAnnouncement $announcement): RedirectResponse
+    {
+        $institute = Auth::user()?->institute;
+
+        abort_if($institute === null, 403);
+
+        $this->announcements->markRead($announcement, $institute);
+
+        return redirect()->route('support.index')->with('success', __('Announcement marked as read.'));
     }
 }

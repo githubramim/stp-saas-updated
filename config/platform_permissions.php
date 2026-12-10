@@ -31,6 +31,8 @@ return [
         'platform.billing.manage',
         'platform.support.view',
         'platform.support.manage',
+        'platform.communication.view',
+        'platform.communication.manage',
         'platform.demo-requests.view',
         'platform.demo-requests.manage',
         'platform.audit.view',
@@ -38,6 +40,7 @@ return [
         'platform.users.view',
         'platform.users.manage',
         'platform.health.view',
+        'platform.health.manage',
     ],
 
     'roles' => [
@@ -56,6 +59,8 @@ return [
             'platform.tenants.impersonate',
             'platform.support.view',
             'platform.support.manage',
+            'platform.communication.view',
+            'platform.communication.manage',
             'platform.demo-requests.view',
             'platform.demo-requests.manage',
         ],
@@ -82,7 +87,9 @@ return [
             'platform.audit.view',
             'platform.settings.manage',
             'platform.users.view',
+            'platform.communication.view',
             'platform.health.view',
+            'platform.health.manage',
         ],
     ],
 

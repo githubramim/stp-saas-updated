@@ -71,6 +71,7 @@
                                     <th class="px-4 py-3">Student</th>
                                     <th class="px-4 py-3">Issued</th>
                                     <th class="px-4 py-3">Code</th>
+                                    <th class="px-4 py-3 text-right">Actions</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-slate-100">
@@ -81,6 +82,17 @@
                                         <td class="px-4 py-3 text-slate-600">{{ $c->student?->name_en ?? '—' }}</td>
                                         <td class="whitespace-nowrap px-4 py-3 text-slate-600">{{ $c->issued_date ?? '—' }}</td>
                                         <td class="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500">{{ $c->verification_code }}</td>
+                                        <td class="px-4 py-3">
+                                            <div class="flex items-center justify-end gap-1.5">
+                                                <a href="{{ route('certificates.show', $c) }}" class="inline-flex h-8 items-center rounded-lg border border-slate-200 px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">{{ __('View') }}</a>
+                                                <a href="{{ route('certificates.edit', $c) }}" class="inline-flex h-8 items-center rounded-lg border border-slate-200 px-2.5 text-xs font-semibold text-slate-600 hover:bg-amber-50 hover:text-amber-700">{{ __('Edit') }}</a>
+                                                <form method="POST" action="{{ route('certificates.destroy', $c) }}" onsubmit="return confirmDelete(event)">
+                                                    @csrf
+                                                    @method('DELETE')
+                                                    <button type="submit" class="inline-flex h-8 items-center rounded-lg border border-slate-200 px-2.5 text-xs font-semibold text-slate-600 hover:bg-rose-50 hover:text-rose-700">{{ __('Delete') }}</button>
+                                                </form>
+                                            </div>
+                                        </td>
                                     </tr>
                                 @endforeach
                             </tbody>

@@ -115,6 +115,14 @@ class BranchController extends Controller
             ->with('success', 'Branch created successfully.');
     }
 
+    public function edit(Branch $branch)
+    {
+        $this->guard();
+        abort_if($branch->institute_id !== $this->instituteId(), 403);
+
+        return view('branches.edit', compact('branch'));
+    }
+
     public function update(Request $request, Branch $branch)
     {
         $this->guard();

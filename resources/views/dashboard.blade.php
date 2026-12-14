@@ -1,4 +1,8 @@
 <x-app-layout>
+    @php
+        $planAllows = fn (string $feature): bool => $planFeatures === null
+            || in_array($feature, $planFeatures, true);
+    @endphp
     <x-slot name="header">
         <h2 class="font-semibold text-xl text-gray-800 leading-tight">
             {{ $institute->name }} — Dashboard
@@ -43,43 +47,53 @@
                         <div class="text-sm font-semibold text-gray-800">Add Batch</div>
                         <div class="text-xs text-gray-500">Create new batch</div>
                     </a>
-                    <a href="{{ route('admissions.applications') }}" class="group bg-amber-50 hover:bg-amber-100 border border-amber-100 rounded-xl p-4 transition block">
-                        <div class="w-10 h-10 rounded-lg bg-amber-500/10 text-amber-600 flex items-center justify-center mb-2">
-                            <i class="bi bi-file-earmark-person text-xl"></i>
-                        </div>
-                        <div class="text-sm font-semibold text-gray-800">Review Applications</div>
-                        <div class="text-xs text-gray-500">Approve / reject intake</div>
-                    </a>
-                    <a href="{{ route('ui.open-create', 'transactions') }}" class="group bg-emerald-50 hover:bg-emerald-100 border border-emerald-100 rounded-xl p-4 transition block">
-                        <div class="w-10 h-10 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center mb-2">
-                            <i class="bi bi-wallet2 text-xl"></i>
-                        </div>
-                        <div class="text-sm font-semibold text-gray-800">Record Income / Expense</div>
-                        <div class="text-xs text-gray-500">Fee & expense entry</div>
-                    </a>
-                    @if(!Auth::user()->isTrainer())
-                        <a href="{{ route('accounts.dashboard') }}" class="group bg-lime-50 hover:bg-lime-100 border border-lime-100 rounded-xl p-4 transition block">
-                            <div class="w-10 h-10 rounded-lg bg-lime-500/10 text-lime-600 flex items-center justify-center mb-2">
-                                <i class="bi bi-bar-chart-line text-xl"></i>
+                    @if($planAllows(\App\Models\Plan::FEATURE_ADMISSIONS))
+                        <a href="{{ route('admissions.applications') }}" class="group bg-amber-50 hover:bg-amber-100 border border-amber-100 rounded-xl p-4 transition block">
+                            <div class="w-10 h-10 rounded-lg bg-amber-500/10 text-amber-600 flex items-center justify-center mb-2">
+                                <i class="bi bi-file-earmark-person text-xl"></i>
                             </div>
-                            <div class="text-sm font-semibold text-gray-800">Accounts & P&amp;L</div>
-                            <div class="text-xs text-gray-500">Expenses, payroll & profit</div>
-                        </a>
-                        <a href="{{ route('crm.dashboard') }}" class="group bg-orange-50 hover:bg-orange-100 border border-orange-100 rounded-xl p-4 transition block">
-                            <div class="w-10 h-10 rounded-lg bg-orange-500/10 text-orange-600 flex items-center justify-center mb-2">
-                                <i class="bi bi-funnel text-xl"></i>
-                            </div>
-                            <div class="text-sm font-semibold text-gray-800">Leads &amp; CRM</div>
-                            <div class="text-xs text-gray-500">Pipeline, follow-ups &amp; WhatsApp</div>
+                            <div class="text-sm font-semibold text-gray-800">Review Applications</div>
+                            <div class="text-xs text-gray-500">Approve / reject intake</div>
                         </a>
                     @endif
-                    <a href="{{ route('ui.open-create', 'notifications') }}" class="group bg-violet-50 hover:bg-violet-100 border border-violet-100 rounded-xl p-4 transition block">
-                        <div class="w-10 h-10 rounded-lg bg-violet-500/10 text-violet-600 flex items-center justify-center mb-2">
-                            <i class="bi bi-send text-xl"></i>
-                        </div>
-                        <div class="text-sm font-semibold text-gray-800">Send SMS Notice</div>
-                        <div class="text-xs text-gray-500">Bulk / single alerts</div>
-                    </a>
+                    @if($planAllows(\App\Models\Plan::FEATURE_FINANCE))
+                        <a href="{{ route('ui.open-create', 'transactions') }}" class="group bg-emerald-50 hover:bg-emerald-100 border border-emerald-100 rounded-xl p-4 transition block">
+                            <div class="w-10 h-10 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center mb-2">
+                                <i class="bi bi-wallet2 text-xl"></i>
+                            </div>
+                            <div class="text-sm font-semibold text-gray-800">Record Income / Expense</div>
+                            <div class="text-xs text-gray-500">Fee & expense entry</div>
+                        </a>
+                    @endif
+                    @if(!Auth::user()->isTrainer())
+                        @if($planAllows(\App\Models\Plan::FEATURE_FINANCE))
+                            <a href="{{ route('accounts.dashboard') }}" class="group bg-lime-50 hover:bg-lime-100 border border-lime-100 rounded-xl p-4 transition block">
+                                <div class="w-10 h-10 rounded-lg bg-lime-500/10 text-lime-600 flex items-center justify-center mb-2">
+                                    <i class="bi bi-bar-chart-line text-xl"></i>
+                                </div>
+                                <div class="text-sm font-semibold text-gray-800">Accounts & P&amp;L</div>
+                                <div class="text-xs text-gray-500">Expenses, payroll & profit</div>
+                            </a>
+                        @endif
+                        @if($planAllows(\App\Models\Plan::FEATURE_CRM))
+                            <a href="{{ route('crm.dashboard') }}" class="group bg-orange-50 hover:bg-orange-100 border border-orange-100 rounded-xl p-4 transition block">
+                                <div class="w-10 h-10 rounded-lg bg-orange-500/10 text-orange-600 flex items-center justify-center mb-2">
+                                    <i class="bi bi-funnel text-xl"></i>
+                                </div>
+                                <div class="text-sm font-semibold text-gray-800">Leads &amp; CRM</div>
+                                <div class="text-xs text-gray-500">Pipeline, follow-ups &amp; WhatsApp</div>
+                            </a>
+                        @endif
+                    @endif
+                    @if($planAllows(\App\Models\Plan::FEATURE_SMS))
+                        <a href="{{ route('ui.open-create', 'notifications') }}" class="group bg-violet-50 hover:bg-violet-100 border border-violet-100 rounded-xl p-4 transition block">
+                            <div class="w-10 h-10 rounded-lg bg-violet-500/10 text-violet-600 flex items-center justify-center mb-2">
+                                <i class="bi bi-send text-xl"></i>
+                            </div>
+                            <div class="text-sm font-semibold text-gray-800">Send SMS Notice</div>
+                            <div class="text-xs text-gray-500">Bulk / single alerts</div>
+                        </a>
+                    @endif
                     <a href="{{ route('ui.open-create', 'resources') }}" class="group bg-rose-50 hover:bg-rose-100 border border-rose-100 rounded-xl p-4 transition block">
                         <div class="w-10 h-10 rounded-lg bg-rose-500/10 text-rose-600 flex items-center justify-center mb-2">
                             <i class="bi bi-plus-circle text-xl"></i>
@@ -193,56 +207,61 @@
 
             {{-- Attendance & Results --}}
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-8">
-                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
-                    <div class="flex items-center justify-between mb-4">
-                        <h3 class="font-semibold text-gray-800">Today's Attendance</h3>
-                        <a href="{{ route('attendance.index') }}" class="btn btn-outline-indigo">Manage</a>
-                    </div>
-                    <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                        <div>
-                            <div class="text-xs text-gray-400 uppercase tracking-wide">Sessions</div>
-                            <div class="text-xl font-bold text-gray-800">{{ $todaySessions }}</div>
+                @if($planAllows(\App\Models\Plan::FEATURE_ATTENDANCE))
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+                        <div class="flex items-center justify-between mb-4">
+                            <h3 class="font-semibold text-gray-800">Today's Attendance</h3>
+                            <a href="{{ route('attendance.index') }}" class="btn btn-outline-indigo">Manage</a>
                         </div>
-                        <div>
-                            <div class="text-xs text-gray-400 uppercase tracking-wide">Present</div>
-                            <div class="text-xl font-bold text-emerald-600">{{ $todayPresent }}</div>
-                        </div>
-                        <div>
-                            <div class="text-xs text-gray-400 uppercase tracking-wide">Absent</div>
-                            <div class="text-xl font-bold text-red-500">{{ $todayAbsent }}</div>
-                        </div>
-                        <div>
-                            <div class="text-xs text-gray-400 uppercase tracking-wide">Rate</div>
-                            <div class="text-xl font-bold text-indigo-600">
-                                {{ $todayTotal > 0 ? round(($todayPresent / $todayTotal) * 100, 1).'%' : '—' }}
+                        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                            <div>
+                                <div class="text-xs text-gray-400 uppercase tracking-wide">Sessions</div>
+                                <div class="text-xl font-bold text-gray-800">{{ $todaySessions }}</div>
+                            </div>
+                            <div>
+                                <div class="text-xs text-gray-400 uppercase tracking-wide">Present</div>
+                                <div class="text-xl font-bold text-emerald-600">{{ $todayPresent }}</div>
+                            </div>
+                            <div>
+                                <div class="text-xs text-gray-400 uppercase tracking-wide">Absent</div>
+                                <div class="text-xl font-bold text-red-500">{{ $todayAbsent }}</div>
+                            </div>
+                            <div>
+                                <div class="text-xs text-gray-400 uppercase tracking-wide">Rate</div>
+                                <div class="text-xl font-bold text-indigo-600">
+                                    {{ $todayTotal > 0 ? round(($todayPresent / $todayTotal) * 100, 1).'%' : '—' }}
+                                </div>
                             </div>
                         </div>
                     </div>
-                </div>
+                @endif
 
-                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
-                    <div class="flex items-center justify-between mb-4">
-                        <h3 class="font-semibold text-gray-800">Exams &amp; Results</h3>
-                        <a href="{{ route('exams.index') }}" class="btn btn-outline-indigo">Manage</a>
+                @if($planAllows(\App\Models\Plan::FEATURE_EXAMS))
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+                        <div class="flex items-center justify-between mb-4">
+                            <h3 class="font-semibold text-gray-800">Exams &amp; Results</h3>
+                            <a href="{{ route('exams.index') }}" class="btn btn-outline-indigo">Manage</a>
+                        </div>
+                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                            <div>
+                                <div class="text-xs text-gray-400 uppercase tracking-wide">Exams</div>
+                                <div class="text-xl font-bold text-gray-800">{{ $examCount }}</div>
+                            </div>
+                            <div>
+                                <div class="text-xs text-gray-400 uppercase tracking-wide">Published</div>
+                                <div class="text-xl font-bold text-emerald-600">{{ $publishedExamCount }}</div>
+                            </div>
+                            <div>
+                                <div class="text-xs text-gray-400 uppercase tracking-wide">Awaiting</div>
+                                <div class="text-xl font-bold text-amber-600">{{ $awaitingPublication }}</div>
+                            </div>
+                        </div>
                     </div>
-                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                        <div>
-                            <div class="text-xs text-gray-400 uppercase tracking-wide">Exams</div>
-                            <div class="text-xl font-bold text-gray-800">{{ $examCount }}</div>
-                        </div>
-                        <div>
-                            <div class="text-xs text-gray-400 uppercase tracking-wide">Published</div>
-                            <div class="text-xl font-bold text-emerald-600">{{ $publishedExamCount }}</div>
-                        </div>
-                        <div>
-                            <div class="text-xs text-gray-400 uppercase tracking-wide">Awaiting</div>
-                            <div class="text-xl font-bold text-amber-600">{{ $awaitingPublication }}</div>
-                        </div>
-                    </div>
-                </div>
+                @endif
             </div>
 
             {{-- Low Attendance Warnings (<80%) --}}
+            @if($planAllows(\App\Models\Plan::FEATURE_ATTENDANCE))
             <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 mb-8">
                 <div class="flex items-center justify-between mb-4">
                     <h3 class="font-semibold text-gray-800">Low Attendance Warnings (&lt; 80%)</h3>
@@ -280,6 +299,7 @@
                     <p class="text-sm text-gray-400">No students currently below the 80% attendance threshold. 🎉</p>
                 @endif
             </div>
+            @endif
 
             {{-- Project Cards --}}
             @if($projects->isNotEmpty())

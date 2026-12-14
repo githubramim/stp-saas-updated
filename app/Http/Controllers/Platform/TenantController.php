@@ -235,16 +235,18 @@ class TenantController extends Controller
     {
         $data = $request->validate([
             'plan_id' => 'required|exists:plans,id',
-            'interval' => 'required|in:month,year',
+            'interval' => 'nullable|in:month,year',
         ]);
 
         $plan = Plan::findOrFail($data['plan_id']);
         $subscription = $this->subscriptions->current($institute);
         $oldPlanId = $subscription?->plan_id;
+        $interval = $data['interval'] ?? $plan->billing_interval;
+        $interval = $interval === 'year' ? 'year' : 'month';
 
         // A platform-initiated plan change is recorded as a settled manual
         // invoice so the tenant has an audit trail and the period is renewed.
-        $invoice = $this->invoices->createForPlan($institute, $plan, $data['interval'], $subscription);
+        $invoice = $this->invoices->createForPlan($institute, $plan, $interval, $subscription);
         $this->invoices->markPaid($invoice, [
             'gateway' => 'manual',
             'reference' => 'platform:'.auth()->id(),

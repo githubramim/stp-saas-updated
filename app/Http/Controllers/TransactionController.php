@@ -202,6 +202,60 @@ class TransactionController extends Controller
             ->with('success', 'Transaction recorded successfully.');
     }
 
+    public function edit(Transaction $transaction)
+    {
+        abort_if(Auth::user()->isTrainer(), 403, 'Trainers do not have access to Financial Transactions.');
+        abort_if($transaction->institute_id !== Auth::user()->institute_id, 403);
+
+        $instituteId = Auth::user()->institute_id;
+        $projectId = session('current_project_id');
+
+        $students = Student::with(['course', 'batch'])
+            ->where('institute_id', $instituteId)
+            ->when($projectId, fn ($q) => $q->where('project_id', $projectId))
+            ->whereIn('status', ['admitted', 'active', 'applied'])
+            ->orderBy('name_en')
+            ->get();
+
+        $batches = Batch::with('course')
+            ->where('institute_id', $instituteId)
+            ->when($projectId, fn ($q) => $q->where('project_id', $projectId))
+            ->orderBy('name')
+            ->get();
+
+        return view('transactions.edit', compact('transaction', 'students', 'batches'));
+    }
+
+    public function update(Request $request, Transaction $transaction)
+    {
+        abort_if(Auth::user()->isTrainer(), 403, 'Trainers do not have access to Financial Transactions.');
+        abort_if($transaction->institute_id !== Auth::user()->institute_id, 403);
+        abort_if($transaction->isVoided(), 403, 'A voided transaction cannot be edited.');
+
+        $validated = $request->validate([
+            'type' => 'required|in:income,expense',
+            'category' => 'required|string|max:255',
+            'amount' => 'required|numeric|min:0',
+            'transaction_date' => 'required|date',
+            'student_id' => 'nullable|exists:students,id',
+            'batch_id' => 'nullable|exists:batches,id',
+            'payment_method' => 'nullable|string|max:100',
+            'description' => 'nullable|string',
+            'custom_category' => 'nullable|string|max:255',
+        ]);
+
+        if (in_array($validated['category'], ['Other Income', 'Other Expense', 'Others']) && ! empty($validated['custom_category'])) {
+            $validated['category'] = trim($validated['custom_category']);
+        }
+
+        unset($validated['custom_category']);
+
+        $transaction->update($validated);
+
+        return redirect()->route('transactions.index')
+            ->with('success', 'Transaction updated successfully.');
+    }
+
     public function show(Transaction $transaction)
     {
         abort_if(Auth::user()->isTrainer(), 403, 'Trainers do not have access to Financial Transactions.');

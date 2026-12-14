@@ -30,13 +30,13 @@ class FeeService
         return FeePlan::create([
             'institute_id' => $instituteId,
             'branch_id' => $branchId,
-            'course_id' => $data['course_id'] ?: null,
-            'batch_id' => $data['batch_id'] ?: null,
+            'course_id' => ($data['course_id'] ?? null) ?: null,
+            'batch_id' => ($data['batch_id'] ?? null) ?: null,
             'name' => $data['name'],
-            'code' => $data['code'] ?: null,
+            'code' => ($data['code'] ?? null) ?: null,
             'duration_months' => (int) $data['duration_months'],
             'total_amount' => (float) $data['total_amount'],
-            'description' => $data['description'] ?: null,
+            'description' => ($data['description'] ?? null) ?: null,
             'status' => $data['status'] ?? FeePlan::STATUS_ACTIVE,
         ]);
     }
@@ -76,7 +76,7 @@ class FeeService
                 'net_amount' => (float) $data['gross_amount'],
                 'start_date' => $data['start_date'],
                 'status' => StudentFeePlan::STATUS_ACTIVE,
-                'notes' => $data['notes'] ?: null,
+                'notes' => ($data['notes'] ?? null) ?: null,
             ]);
 
             foreach (FeeAdjustment::TYPES as $type) {
@@ -92,7 +92,7 @@ class FeeService
                     'student_fee_plan_id' => $plan->id,
                     'type' => $type,
                     'amount' => $amount,
-                    'reason' => $data[$type.'_reason'] ?: ucfirst($type),
+                    'reason' => ($data[$type.'_reason'] ?? null) ?: ucfirst($type),
                     'reference' => $data[$type.'_reference'] ?? null,
                     'created_by' => $userId,
                 ]);
@@ -154,7 +154,7 @@ class FeeService
                 'type' => $data['type'],
                 'amount' => (float) $data['amount'],
                 'reason' => $data['reason'],
-                'reference' => $data['reference'] ?: null,
+                'reference' => ($data['reference'] ?? null) ?: null,
                 'created_by' => $userId,
             ]);
 
@@ -280,9 +280,9 @@ class FeeService
                 'amount' => $amount,
                 'payment_date' => $data['payment_date'],
                 'payment_method' => $data['payment_method'] ?? 'Cash',
-                'reference_no' => $data['reference_no'] ?: null,
+                'reference_no' => $data['reference_no'] ?? null,
                 'receipt_number' => $receipt,
-                'note' => $data['note'] ?: null,
+                'note' => $data['note'] ?? null,
                 'created_by' => $userId,
             ]);
 

@@ -4,6 +4,7 @@ namespace App\Services\Billing;
 
 use App\Mail\Billing\InvoicePaidMail;
 use App\Mail\Billing\PaymentFailedMail;
+use App\Mail\Billing\RenewalUpcomingMail;
 use App\Mail\Billing\SubscriptionSuspendedMail;
 use App\Mail\Billing\TrialEndingMail;
 use App\Models\PlatformInvoice;
@@ -32,6 +33,11 @@ class BillingNotifier
     public function trialEnding(Subscription $subscription): void
     {
         $this->send($subscription->institute?->email, new TrialEndingMail($subscription));
+    }
+
+    public function renewalUpcoming(Subscription $subscription): void
+    {
+        $this->send($subscription->institute?->email, new RenewalUpcomingMail($subscription));
     }
 
     public function subscriptionSuspended(Subscription $subscription): void

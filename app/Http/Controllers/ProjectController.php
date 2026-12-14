@@ -117,7 +117,7 @@ class ProjectController extends Controller
             'name_bn' => 'nullable|string|max:255',
             'code' => 'nullable|string|max:50',
             'description' => 'nullable|string',
-            'status' => 'required|string|in:active,inactive',
+            'status' => 'nullable|string|in:active,inactive',
             'donor_name' => 'nullable|string|max:255',
             'donor_type' => 'nullable|string|max:50',
             'budget_amount' => 'nullable|numeric|min:0',
@@ -138,6 +138,12 @@ class ProjectController extends Controller
         }
 
         unset($validated['mou_file']);
+
+        // Older forms may not post a status; keep the current value instead of
+        // rejecting the whole update.
+        if (empty($validated['status'])) {
+            $validated['status'] = $project->status ?: 'active';
+        }
 
         // A project cannot be moved to another branch through this form.
         $validated['branch_id'] = BranchContext::scopeId();

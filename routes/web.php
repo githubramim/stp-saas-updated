@@ -179,6 +179,12 @@ Route::middleware('auth')->group(function () {
         $instituteId = $institute?->id;
         $projects = $institute ? Project::where('institute_id', $institute->id)->get() : collect();
 
+        // Plan-driven quick actions. Null means unrestricted (platform operator
+        // or a legacy tenant with no plan feature list).
+        $planFeatures = $institute && ! Auth::user()->isSuperAdmin()
+            ? app(\App\Services\Billing\PlanLimitService::class)->featureKeys($institute)
+            : null;
+
         $courseCount = $institute ? Course::where('institute_id', $institute->id)->count() : 0;
         $batchCount = $institute ? Batch::where('institute_id', $institute->id)->count() : 0;
         $studentCount = $institute ? Student::where('institute_id', $institute->id)->count() : 0;
@@ -298,7 +304,7 @@ Route::middleware('auth')->group(function () {
             'examCount', 'publishedExamCount', 'awaitingPublication',
             'monthlyIncome', 'monthlyExpense', 'netCashflow', 'financialTrend',
             'damagedResourcesCount', 'damagedResources', 'trainerCount', 'courseDistribution',
-            'lowAttendanceStudents'
+            'lowAttendanceStudents', 'planFeatures'
         ));
     })->name('dashboard');
 
@@ -548,8 +554,10 @@ Route::middleware('auth')->group(function () {
         Route::post('/placements', [PbtmController::class, 'storePlacement'])->name('placements.store');
         Route::delete('/placements/{placement}', [PbtmController::class, 'destroyPlacement'])->name('placements.destroy');
 
-        Route::get('/reports', [PbtmController::class, 'reports'])->name('reports');
-        Route::get('/reports.csv', [PbtmController::class, 'reportCsv'])->name('reports.csv');
+        Route::get('/reports', [PbtmController::class, 'reports'])
+            ->middleware('plan.feature:reports')->name('reports');
+        Route::get('/reports.csv', [PbtmController::class, 'reportCsv'])
+            ->middleware('plan.feature:reports')->name('reports.csv');
     });
 
     Route::post('/courses/tam-lookup', [CourseController::class, 'tamLookup'])->name('courses.tam-lookup');
@@ -558,15 +566,20 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/courses/inline-store', [CourseController::class, 'inlineStore'])->name('courses.inline-store');
     Route::post('/projects/{project}/batches/inline-store', [BatchController::class, 'inlineStore'])->name('batches.inline-store');
 
-    Route::get('/applications', [AdmissionController::class, 'applications'])->name('admissions.applications');
-    Route::get('/applications/{student}', [AdmissionController::class, 'show'])->name('admissions.show');
-    Route::get('/applications/{student}/print', [AdmissionController::class, 'print'])->name('admissions.print');
-    Route::post('/applications/{student}/approve', [AdmissionController::class, 'approve'])->name('admissions.approve');
-    Route::post('/applications/{student}/reject', [AdmissionController::class, 'reject'])->name('admissions.reject');
-    Route::post('/applications/{student}/change-batch', [AdmissionController::class, 'changeBatch'])->name('admissions.change-batch');
-    Route::post('/applications/{student}/change-branch', [AdmissionController::class, 'changeBranch'])->name('admissions.change-branch');
-    Route::post('/applications/{student}/remove-batch', [AdmissionController::class, 'removeFromBatch'])->name('admissions.remove-batch');
-    Route::get('/students', [AdmissionController::class, 'students'])->name('admissions.students');
+    // Admissions, application review and the student register. Plans without
+    // the admissions flag keep the rest of the portal but cannot open these
+    // routes (feature flags are plan-driven).
+    Route::middleware('plan.feature:admissions')->group(function () {
+        Route::get('/applications', [AdmissionController::class, 'applications'])->name('admissions.applications');
+        Route::get('/applications/{student}', [AdmissionController::class, 'show'])->name('admissions.show');
+        Route::get('/applications/{student}/print', [AdmissionController::class, 'print'])->name('admissions.print');
+        Route::post('/applications/{student}/approve', [AdmissionController::class, 'approve'])->name('admissions.approve');
+        Route::post('/applications/{student}/reject', [AdmissionController::class, 'reject'])->name('admissions.reject');
+        Route::post('/applications/{student}/change-batch', [AdmissionController::class, 'changeBatch'])->name('admissions.change-batch');
+        Route::post('/applications/{student}/change-branch', [AdmissionController::class, 'changeBranch'])->name('admissions.change-branch');
+        Route::post('/applications/{student}/remove-batch', [AdmissionController::class, 'removeFromBatch'])->name('admissions.remove-batch');
+        Route::get('/students', [AdmissionController::class, 'students'])->name('admissions.students');
+    });
 
     // Tenant settings are owner-only; finance/staff roles must not be able to
     // rename the institute or change its billing/identity details.
@@ -578,7 +591,13 @@ Route::middleware('auth')->group(function () {
     // Branch Management (BRD module #21). switch/assign must be registered
     // before the resource so /branches/switch is not captured by show().
     Route::middleware('permission:branches.manage')->group(function () {
+        // Switching between existing branches is part of the top-bar context
+        // and stays available even when the multi-branch module is not on the
+        // plan. Creating/editing branches is feature-gated below.
         Route::post('/branches/switch', [BranchController::class, 'switchBranch'])->name('branches.switch');
+    });
+
+    Route::middleware(['permission:branches.manage', 'plan.feature:branches'])->group(function () {
         Route::post('/branches/assign', [BranchController::class, 'assign'])->name('branches.assign');
         Route::resource('branches', BranchController::class)->except(['create', 'show']);
     });
@@ -609,30 +628,40 @@ Route::middleware('auth')->group(function () {
     });
 
     // Attendance (BRD module #10)
-    Route::get('/attendance/monthly-report', [AttendanceController::class, 'monthlyReport'])->name('attendance.monthly-report');
-    Route::get('/attendance/monthly-report.csv', [AttendanceController::class, 'monthlyReportCsv'])->name('attendance.monthly-report.csv');
-    Route::get('/attendance/project-report', [AttendanceController::class, 'projectReport'])->name('attendance.project-report');
-    Route::get('/attendance/project-report.csv', [AttendanceController::class, 'projectReportCsv'])->name('attendance.project-report.csv');
-    Route::post('/attendance/{attendance_session}/mark', [AttendanceController::class, 'mark'])->name('attendance.mark');
-    Route::post('/attendance/{attendance_session}/close', [AttendanceController::class, 'close'])->name('attendance.close');
-    Route::post('/attendance/{attendance_session}/reopen', [AttendanceController::class, 'reopen'])->name('attendance.reopen');
-    Route::post('/attendance/{attendance_session}/qr/regenerate', [AttendanceController::class, 'regenerateQr'])->name('attendance.qr.regenerate');
-    Route::resource('attendance', AttendanceController::class)
-        ->parameters(['attendance' => 'attendance_session'])
-        ->except(['edit', 'update', 'create']);
+    Route::middleware('plan.feature:attendance')->group(function () {
+        Route::get('/attendance/monthly-report', [AttendanceController::class, 'monthlyReport'])
+            ->middleware('plan.feature:reports')->name('attendance.monthly-report');
+        Route::get('/attendance/monthly-report.csv', [AttendanceController::class, 'monthlyReportCsv'])
+            ->middleware('plan.feature:reports')->name('attendance.monthly-report.csv');
+        Route::get('/attendance/project-report', [AttendanceController::class, 'projectReport'])
+            ->middleware('plan.feature:reports')->name('attendance.project-report');
+        Route::get('/attendance/project-report.csv', [AttendanceController::class, 'projectReportCsv'])
+            ->middleware('plan.feature:reports')->name('attendance.project-report.csv');
+        Route::post('/attendance/{attendance_session}/mark', [AttendanceController::class, 'mark'])->name('attendance.mark');
+        Route::post('/attendance/{attendance_session}/close', [AttendanceController::class, 'close'])->name('attendance.close');
+        Route::post('/attendance/{attendance_session}/reopen', [AttendanceController::class, 'reopen'])->name('attendance.reopen');
+        Route::post('/attendance/{attendance_session}/qr/regenerate', [AttendanceController::class, 'regenerateQr'])->name('attendance.qr.regenerate');
+        Route::resource('attendance', AttendanceController::class)
+            ->parameters(['attendance' => 'attendance_session'])
+            ->except(['edit', 'update', 'create']);
+    });
 
     // Exams and results (BRD module #15)
-    Route::post('/exams/{exam}/publish', [ExamController::class, 'publish'])->name('exams.publish');
-    Route::post('/exams/{exam}/revert', [ExamController::class, 'revert'])->name('exams.revert');
-    Route::get('/exams/{exam}/marks', [ExamResultController::class, 'edit'])->name('exams.marks.edit');
-    Route::post('/exams/{exam}/marks', [ExamResultController::class, 'update'])->name('exams.marks.update');
-    Route::get('/exams/{exam}/results', [ExamResultController::class, 'results'])->name('exams.results');
-    Route::get('/exams/{exam}/results.csv', [ExamResultController::class, 'resultsCsv'])->name('exams.results.csv');
-    Route::get('/exams/{exam}/report-card/{student}', [ExamResultController::class, 'reportCard'])->name('exams.report-card');
-    Route::resource('exams', ExamController::class)->except(['create']);
+    Route::middleware('plan.feature:exams')->group(function () {
+        Route::post('/exams/{exam}/publish', [ExamController::class, 'publish'])->name('exams.publish');
+        Route::post('/exams/{exam}/revert', [ExamController::class, 'revert'])->name('exams.revert');
+        Route::get('/exams/{exam}/marks', [ExamResultController::class, 'edit'])->name('exams.marks.edit');
+        Route::post('/exams/{exam}/marks', [ExamResultController::class, 'update'])->name('exams.marks.update');
+        Route::get('/exams/{exam}/results', [ExamResultController::class, 'results'])->name('exams.results');
+        Route::get('/exams/{exam}/results.csv', [ExamResultController::class, 'resultsCsv'])
+            ->middleware('plan.feature:reports')->name('exams.results.csv');
+        Route::get('/exams/{exam}/report-card/{student}', [ExamResultController::class, 'reportCard'])
+            ->middleware('plan.feature:reports')->name('exams.report-card');
+        Route::resource('exams', ExamController::class)->except(['create']);
+    });
 
     // Assessment Management (BRD module #13)
-    Route::prefix('assessment')->name('assessment.')->group(function () {
+    Route::prefix('assessment')->name('assessment.')->middleware('plan.feature:exams')->group(function () {
         Route::get('/', [AssessmentController::class, 'dashboard'])->name('dashboard');
 
         Route::get('/exam-settings/{exam}', [AssessmentController::class, 'examSettings'])->name('exam-settings');
@@ -642,22 +671,26 @@ Route::middleware('auth')->group(function () {
         Route::post('/exams/{exam}/archive', [AssessmentController::class, 'archive'])->name('exams.archive');
         Route::post('/exams/{exam}/results/publish', [AssessmentController::class, 'publishResults'])->name('results.publish');
 
-        Route::get('/question-bank/export', [AssessmentController::class, 'exportBankQuestions'])->name('question-bank.export');
-        Route::get('/question-bank/template', [AssessmentController::class, 'bankTemplate'])->name('question-bank.template');
-        Route::post('/question-bank/import', [AssessmentController::class, 'importBankQuestions'])->name('question-bank.import');
-        Route::get('/question-bank', [AssessmentController::class, 'questionBank'])->name('question-bank.index');
-        Route::post('/question-bank', [AssessmentController::class, 'storeBankQuestion'])->name('question-bank.store');
-        Route::post('/question-bank/{question}/duplicate', [AssessmentController::class, 'duplicateBankQuestion'])->name('question-bank.duplicate');
-        Route::put('/question-bank/{question}', [AssessmentController::class, 'updateBankQuestion'])->name('question-bank.update');
-        Route::delete('/question-bank/{question}', [AssessmentController::class, 'destroyBankQuestion'])->name('question-bank.destroy');
+        Route::middleware('plan.feature:question_bank')->group(function () {
+            Route::get('/question-bank/export', [AssessmentController::class, 'exportBankQuestions'])->name('question-bank.export');
+            Route::get('/question-bank/template', [AssessmentController::class, 'bankTemplate'])->name('question-bank.template');
+            Route::post('/question-bank/import', [AssessmentController::class, 'importBankQuestions'])->name('question-bank.import');
+            Route::get('/question-bank', [AssessmentController::class, 'questionBank'])->name('question-bank.index');
+            Route::post('/question-bank', [AssessmentController::class, 'storeBankQuestion'])->name('question-bank.store');
+            Route::post('/question-bank/{question}/duplicate', [AssessmentController::class, 'duplicateBankQuestion'])->name('question-bank.duplicate');
+            Route::put('/question-bank/{question}', [AssessmentController::class, 'updateBankQuestion'])->name('question-bank.update');
+            Route::delete('/question-bank/{question}', [AssessmentController::class, 'destroyBankQuestion'])->name('question-bank.destroy');
+        });
 
         Route::get('/evaluations', [AssessmentController::class, 'evaluations'])->name('evaluations.index');
         Route::get('/evaluations/{attempt}', [AssessmentController::class, 'evaluationShow'])->name('evaluations.show');
         Route::post('/evaluations/{attempt}/answers/{answer}', [AssessmentController::class, 'saveManualGrade'])->name('evaluations.manual');
         Route::post('/evaluations/{attempt}/criteria/{criterion}', [AssessmentController::class, 'saveCriterionGrade'])->name('evaluations.criterion');
 
-        Route::get('/results', [AssessmentController::class, 'results'])->name('results');
-        Route::get('/results/{exam}/csv', [AssessmentController::class, 'resultsCsv'])->name('results.csv');
+        Route::get('/results', [AssessmentController::class, 'results'])
+            ->middleware('plan.feature:reports')->name('results');
+        Route::get('/results/{exam}/csv', [AssessmentController::class, 'resultsCsv'])
+            ->middleware('plan.feature:reports')->name('results.csv');
         Route::get('/results/attempts/{attempt}', [AssessmentController::class, 'resultAttempt'])->name('results.attempt');
 
         Route::get('/answers/{answer}/file', [AssessmentController::class, 'answerFile'])->name('answer.file');
@@ -668,17 +701,21 @@ Route::middleware('auth')->group(function () {
     Route::get('/schedules/print', [ScheduleController::class, 'print'])->name('schedules.print');
     Route::resource('schedules', ScheduleController::class)->except(['show', 'create']);
 
-    // Transactions
-    Route::get('/transactions/export', [TransactionController::class, 'export'])->name('export.transactions');
-    Route::get('/transactions/receipt/{transaction}', [TransactionController::class, 'receipt'])->name('transactions.receipt');
-    Route::resource('transactions', TransactionController::class)->except(['create']);
+    // Transactions belong to the Finance module and follow its plan flag.
+    Route::middleware('plan.feature:finance')->group(function () {
+        Route::get('/transactions/export', [TransactionController::class, 'export'])->name('export.transactions');
+        Route::get('/transactions/receipt/{transaction}', [TransactionController::class, 'receipt'])->name('transactions.receipt');
+        Route::resource('transactions', TransactionController::class)->except(['create']);
+    });
 
     // Enrollment & Fee Management (BRD module #8)
-    Route::prefix('fees')->name('fees.')->group(function () {
+    Route::prefix('fees')->name('fees.')->middleware('plan.feature:fees')->group(function () {
         Route::get('/', [FeeController::class, 'dashboard'])->name('dashboard');
 
         Route::get('/plans', [FeeController::class, 'feePlans'])->name('plans');
         Route::post('/plans', [FeeController::class, 'storeFeePlan'])->name('plans.store');
+        Route::put('/plans/{feePlan}', [FeeController::class, 'updateFeePlan'])->name('plans.update');
+        Route::delete('/plans/{feePlan}', [FeeController::class, 'destroyFeePlan'])->name('plans.destroy');
 
         Route::get('/students', [FeeController::class, 'studentPlans'])->name('students');
         Route::post('/students', [FeeController::class, 'storeStudentPlan'])->name('students.store');
@@ -737,6 +774,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/liabilities', [AccountController::class, 'storeLiability'])->name('liabilities.store');
         Route::get('/coa', [AccountController::class, 'chartOfAccounts'])->name('coa');
         Route::post('/coa', [AccountController::class, 'storeCoaAccount'])->name('coa.store');
+        Route::put('/coa/{chartOfAccount}', [AccountController::class, 'updateCoaAccount'])->name('coa.update');
         Route::get('/journals', [AccountController::class, 'journals'])->name('journals');
         Route::get('/audit', [AccountController::class, 'auditLogs'])->name('audit');
         Route::get('/reports', [AccountController::class, 'reports'])->name('reports');
@@ -789,8 +827,10 @@ Route::middleware('auth')->group(function () {
         ->name('id-cards.photo');
 
     // Notifications
-    Route::post('/notifications/send-single', [NotificationController::class, 'sendSingle'])->name('notifications.send-single');
-    Route::post('/notifications/send-bulk', [NotificationController::class, 'sendBulk'])->name('notifications.send-bulk');
+    Route::post('/notifications/send-single', [NotificationController::class, 'sendSingle'])
+        ->middleware('plan.feature:sms')->name('notifications.send-single');
+    Route::post('/notifications/send-bulk', [NotificationController::class, 'sendBulk'])
+        ->middleware('plan.feature:sms')->name('notifications.send-bulk');
     Route::resource('notifications', NotificationController::class)->only(['index']);
     Route::resource('notices', NoticeController::class)->except(['create']);
 

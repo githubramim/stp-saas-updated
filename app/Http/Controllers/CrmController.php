@@ -9,6 +9,7 @@ use App\Models\LeadFollowUp;
 use App\Models\LeadMessage;
 use App\Models\Student;
 use App\Models\User;
+use App\Services\Billing\PlanLimitService;
 use App\Services\WhatsAppService;
 use App\Support\BranchContext;
 use Illuminate\Http\Request;
@@ -20,7 +21,10 @@ use Illuminate\Validation\Rule;
 
 class CrmController extends Controller
 {
-    public function __construct(private WhatsAppService $whatsapp) {}
+    public function __construct(
+        private WhatsAppService $whatsapp,
+        private readonly PlanLimitService $limits,
+    ) {}
 
     private function guard(): void
     {
@@ -329,6 +333,11 @@ class CrmController extends Controller
                 ->with('error', 'An open lead already exists for this phone number: '.$duplicate->name.'. Open that lead instead of creating a duplicate.');
         }
 
+        // A lead without a project or an assignee cannot be tied back to a
+        // branch, which would 404 every later show/convert action. Default
+        // ownership to the operator who captured it.
+        $data['assigned_to'] = $data['assigned_to'] ?? Auth::id();
+
         $followUpAt = $data['next_follow_up_at'] ?? null;
         unset($data['next_follow_up_at'], $data['follow_up_type'], $data['follow_up_notes']);
 
@@ -404,6 +413,13 @@ class CrmController extends Controller
 
         $data = $this->validateLead($request, $lead);
         unset($data['next_follow_up_at'], $data['follow_up_type'], $data['follow_up_notes']);
+
+        // Keep the lead reachable through its branch: when neither a project
+        // nor an assignee remains, retain the previous owner (or the operator).
+        $projectId = $data['project_id'] ?? $lead->project_id;
+        if ($projectId === null && ($data['assigned_to'] ?? null) === null) {
+            $data['assigned_to'] = $lead->assigned_to ?? Auth::id();
+        }
 
         $lead->update($data);
 
@@ -684,6 +700,14 @@ class CrmController extends Controller
         if ($batch && ! $course) {
             $course = $batch->course;
             $courseId = $batch->course_id;
+        }
+
+        // Converting straight into a batch admits the student, so the plan's
+        // student head-count limit must be enforced here as well as on the
+        // admissions approval path.
+        $institute = Auth::user()->institute;
+        if ($batchId && $institute && ! $this->limits->canAdd($institute, 'students')) {
+            return back()->withInput()->with('error', $this->limits->limitMessage($institute, 'students'));
         }
 
         $student = DB::transaction(function () use ($data, $lead, $instituteId, $courseId, $batchId, $batch, $course) {

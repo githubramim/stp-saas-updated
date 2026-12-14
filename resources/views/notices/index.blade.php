@@ -54,6 +54,14 @@
                                         <i class="bi bi-paperclip"></i> {{ __('Attachment') }}
                                     </a>
                                 @endif
+                                <a href="{{ route('notices.show', $n) }}"
+                                   class="inline-flex items-center gap-1 font-semibold text-slate-600 hover:text-slate-800">
+                                    <i class="bi bi-eye"></i> {{ __('View') }}
+                                </a>
+                                <a href="{{ route('notices.edit', $n) }}"
+                                   class="inline-flex items-center gap-1 font-semibold text-indigo-600 hover:text-indigo-700">
+                                    <i class="bi bi-pencil-square"></i> {{ __('Edit') }}
+                                </a>
                                 <form action="{{ route('notices.destroy', $n) }}" method="POST" class="m-0" onsubmit="confirmDelete(event)">
                                     @csrf
                                     @method('DELETE')

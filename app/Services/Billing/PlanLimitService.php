@@ -36,6 +36,19 @@ class PlanLimitService
     }
 
     /**
+     * The plan's feature keys, or null when the tenant is unrestricted
+     * (legacy/no subscription, or a plan with no feature list configured).
+     *
+     * @return array<int, string>|null
+     */
+    public function featureKeys(Institute $institute): ?array
+    {
+        $keys = $this->currentPlan($institute)?->featureKeys() ?? [];
+
+        return $keys === [] ? null : $keys;
+    }
+
+    /**
      * @return array<string, array{
      *     metric: string, label: string, used: int, limit: ?int,
      *     unlimited: bool, percent: int, remaining: ?int, exceeded: bool
@@ -107,6 +120,38 @@ class PlanLimitService
             $plan?->name ?? 'current',
             number_format($limit),
             strtolower($label)
+        );
+    }
+
+    /**
+     * Whether an upload of $bytes would stay inside the plan's storage quota.
+     * Storage is metered in megabytes but compared in bytes so a tenant that is
+     * just under the limit can still upload a small file.
+     */
+    public function canStore(Institute $institute, int $bytes): bool
+    {
+        $limit = $this->effectiveLimit($this->currentPlan($institute), UsageRecord::METRIC_STORAGE_MB);
+
+        if ($limit === null) {
+            return true;
+        }
+
+        return ($this->usage->storageBytes($institute) + max(0, $bytes)) <= ($limit * 1024 * 1024);
+    }
+
+    public function storageLimitMessage(Institute $institute): string
+    {
+        $plan = $this->currentPlan($institute);
+        $limit = $this->effectiveLimit($plan, UsageRecord::METRIC_STORAGE_MB);
+
+        if ($limit === null) {
+            return 'Storage limit reached.';
+        }
+
+        return sprintf(
+            'This upload would exceed your %s plan storage limit of %s MB. Upgrade your plan or delete old files.',
+            $plan?->name ?? 'current',
+            number_format($limit)
         );
     }
 

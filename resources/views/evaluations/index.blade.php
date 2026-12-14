@@ -52,7 +52,15 @@
                                             </td>
                                             <td class="p-3">{{ $evaluation->is_anonymous ? 'Yes' : 'No' }}</td>
                                             <td class="p-3">
-                                                <a href="{{ route('ui.set', ['evaluations.report', 'trainer_id:'.$evaluation->trainer_id]) }}" class="btn btn-outline-indigo text-xs">Report</a>
+                                                <div class="flex flex-wrap items-center gap-2">
+                                                    <a href="{{ route('ui.set', ['evaluations.report', 'trainer_id:'.$evaluation->trainer_id]) }}" class="btn btn-outline-indigo text-xs">{{ __('Report') }}</a>
+                                                    <a href="{{ route('evaluations.edit', $evaluation) }}" class="btn btn-outline-indigo text-xs">{{ __('Edit') }}</a>
+                                                    <form action="{{ route('evaluations.destroy', $evaluation) }}" method="POST" class="m-0" onsubmit="confirmDelete(event)">
+                                                        @csrf
+                                                        @method('DELETE')
+                                                        <button type="submit" class="btn btn-outline-danger text-xs">{{ __('Delete') }}</button>
+                                                    </form>
+                                                </div>
                                             </td>
                                         </tr>
                                     @endforeach

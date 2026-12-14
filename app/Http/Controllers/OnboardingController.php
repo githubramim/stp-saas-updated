@@ -7,6 +7,7 @@ use App\Models\Branch;
 use App\Models\Course;
 use App\Models\Project;
 use App\Models\User;
+use App\Services\Billing\PlanLimitService;
 use App\Support\BranchContext;
 use App\Support\TenantContext;
 use Illuminate\Http\RedirectResponse;
@@ -30,6 +31,8 @@ use Illuminate\View\View;
  */
 class OnboardingController extends Controller
 {
+    public function __construct(private readonly PlanLimitService $limits) {}
+
     public function index(): View
     {
         [$institute, $branch] = $this->context();
@@ -139,6 +142,10 @@ class OnboardingController extends Controller
     public function inviteStaff(Request $request): RedirectResponse
     {
         [$institute, $branch] = $this->context();
+
+        if (! $this->limits->canAdd($institute, 'users')) {
+            return back()->with('error', $this->limits->limitMessage($institute, 'users'));
+        }
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],

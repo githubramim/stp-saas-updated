@@ -8,8 +8,10 @@ use App\Http\Middleware\EnsurePlatformPermission;
 use App\Http\Middleware\EnsureSubscriptionActive;
 use App\Http\Middleware\EnsureTenantActive;
 use App\Http\Middleware\EnforcePlanLimit;
+use App\Http\Middleware\EnforceStorageLimit;
 use App\Http\Middleware\ForceHttps;
 use App\Http\Middleware\MergeCleanParams;
+use App\Http\Middleware\RememberPreviousUrl;
 use App\Http\Middleware\ResolveTenantDomain;
 use App\Http\Middleware\SetBranchScope;
 use App\Http\Middleware\SetInstituteScope;
@@ -44,7 +46,9 @@ return Application::configure(basePath: dirname(__DIR__))
             SetBranchScope::class,
             EnsureTenantActive::class,
             EnsureSubscriptionActive::class,
+            EnforceStorageLimit::class,
             MergeCleanParams::class,
+            RememberPreviousUrl::class,
             AuditTenantBypass::class,
         ]);
 
@@ -61,6 +65,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'subscription.active' => EnsureSubscriptionActive::class,
             'plan.limit' => EnforcePlanLimit::class,
             'plan.feature' => EnsurePlanFeature::class,
+            'plan.storage' => EnforceStorageLimit::class,
             'platform' => EnsurePlatformAdmin::class,
             'platform.permission' => EnsurePlatformPermission::class,
         ]);

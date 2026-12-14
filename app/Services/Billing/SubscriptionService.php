@@ -254,6 +254,30 @@ class SubscriptionService
                         }
                     }
 
+                    // Renewal reminder shortly before a paid period rolls over.
+                    // Cancelled-at-period-end subscriptions get a cancellation
+                    // wind-down instead of a renewal nudge.
+                    if (
+                        $notify
+                        && $subscription->status === Subscription::STATUS_ACTIVE
+                        && ! $subscription->cancel_at_period_end
+                        && $subscription->current_period_end !== null
+                        && $subscription->current_period_end->isFuture()
+                        && $now->diffInDays($subscription->current_period_end, false) <= $noticeWindow
+                    ) {
+                        $noticeKey = $subscription->current_period_end->toDateString();
+
+                        if (($subscription->metadata['renewal_notice_for'] ?? null) !== $noticeKey) {
+                            $this->notifier->renewalUpcoming($subscription);
+                            $subscription->forceFill([
+                                'metadata' => array_merge($subscription->metadata ?? [], [
+                                    'renewal_notice_for' => $noticeKey,
+                                ]),
+                            ])->save();
+                            $stats['notices']++;
+                        }
+                    }
+
                     if ($subscription->status === Subscription::STATUS_TRIALING
                         && $subscription->trial_ends_at !== null
                         && $subscription->trial_ends_at->isPast()) {

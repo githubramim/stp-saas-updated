@@ -108,7 +108,52 @@ class FeeController extends Controller
 
         $this->fees->createPlan($data, (int) Auth::user()->institute_id, $this->branchId());
 
-        return back()->with('success', 'Fee plan created successfully.');
+        return redirect()->route('fees.plans')->with('success', 'Fee plan created successfully.');
+    }
+
+    public function updateFeePlan(Request $request, FeePlan $feePlan)
+    {
+        $this->authorizeFinance();
+        $this->assertBranchContext($feePlan);
+
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'code' => ['nullable', 'string', 'max:50'],
+            'course_id' => ['nullable', 'exists:courses,id'],
+            'batch_id' => ['nullable', 'exists:batches,id'],
+            'duration_months' => ['required', 'in:3,6,12'],
+            'total_amount' => ['required', 'numeric', 'min:0'],
+            'description' => ['nullable', 'string'],
+            'status' => ['required', 'in:active,inactive'],
+        ]);
+
+        $feePlan->update([
+            'course_id' => ($data['course_id'] ?? null) ?: null,
+            'batch_id' => ($data['batch_id'] ?? null) ?: null,
+            'name' => $data['name'],
+            'code' => ($data['code'] ?? null) ?: null,
+            'duration_months' => (int) $data['duration_months'],
+            'total_amount' => (float) $data['total_amount'],
+            'description' => ($data['description'] ?? null) ?: null,
+            'status' => $data['status'],
+        ]);
+
+        return redirect()->route('fees.plans')->with('success', 'Fee plan updated successfully.');
+    }
+
+    public function destroyFeePlan(FeePlan $feePlan)
+    {
+        $this->authorizeFinance();
+        $this->assertBranchContext($feePlan);
+
+        if ($feePlan->studentFeePlans()->exists()) {
+            return redirect()->route('fees.plans')
+                ->with('error', 'This fee plan is already assigned to students and cannot be deleted. Mark it inactive instead.');
+        }
+
+        $feePlan->delete();
+
+        return redirect()->route('fees.plans')->with('success', 'Fee plan deleted successfully.');
     }
 
     public function studentPlans()

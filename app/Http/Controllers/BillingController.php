@@ -91,12 +91,17 @@ class BillingController extends Controller
         abort_unless($plan->is_active, 404);
 
         $data = $request->validate([
-            'interval' => 'required|in:month,year',
+            'interval' => 'nullable|in:month,year',
             'gateway' => 'nullable|string|in:'.implode(',', $this->gateways->names()),
         ]);
 
         $subscription = $this->subscriptions->current($institute);
-        $interval = $data['interval'];
+
+        // Default to the plan's own configured interval when the caller does
+        // not post one, so a yearly-priced plan is never silently billed as a
+        // monthly plan.
+        $interval = $data['interval'] ?? $plan->billing_interval;
+        $interval = $interval === 'year' ? 'year' : 'month';
 
         // Reuse an open invoice for the same plan/interval so double-clicking
         // the button does not create duplicate payable invoices.

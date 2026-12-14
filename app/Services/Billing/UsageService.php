@@ -126,20 +126,34 @@ class UsageService
             ->first();
     }
 
+    /**
+     * Tenant files live on the public disk (photos, attachments, notices) and
+     * the local disk (online-assessment answers and reference files). Both are
+     * metered so a tenant cannot dodge the quota by uploading answer files.
+     */
+    public function storageBytes(Institute $institute): int
+    {
+        $prefix = 'institutes/'.$institute->id;
+        $bytes = 0;
+
+        foreach (['public', 'local'] as $name) {
+            try {
+                $disk = Storage::disk($name);
+
+                foreach ($disk->allFiles($prefix) as $file) {
+                    $bytes += $disk->size($file);
+                }
+            } catch (\Throwable) {
+                // A misconfigured disk must not take down the whole app; the
+                // other disks still count towards the quota.
+            }
+        }
+
+        return $bytes;
+    }
+
     private function storageMegabytes(Institute $institute): int
     {
-        try {
-            $disk = Storage::disk('public');
-            $prefix = 'institutes/'.$institute->id;
-            $bytes = 0;
-
-            foreach ($disk->allFiles($prefix) as $file) {
-                $bytes += $disk->size($file);
-            }
-
-            return (int) ceil($bytes / 1024 / 1024);
-        } catch (\Throwable) {
-            return 0;
-        }
+        return (int) ceil($this->storageBytes($institute) / 1024 / 1024);
     }
 }

@@ -269,8 +269,8 @@ class PbtmController extends Controller
         $stipend->update([
             'status' => Stipend::STATUS_PAID,
             'payment_date' => now()->toDateString(),
-            'payment_method' => $validated['payment_method'] ?: $stipend->payment_method,
-            'transaction_ref' => $validated['transaction_ref'] ?: $stipend->transaction_ref,
+            'payment_method' => ($validated['payment_method'] ?? null) ?: $stipend->payment_method,
+            'transaction_ref' => ($validated['transaction_ref'] ?? null) ?: $stipend->transaction_ref,
         ]);
 
         return back()->with('success', 'Stipend marked as paid.');
@@ -372,7 +372,7 @@ class PbtmController extends Controller
         $asset->update([
             'status' => ProjectAsset::STATUS_RETURNED,
             'return_date' => now()->toDateString(),
-            'condition' => $validated['condition'] ?: $asset->condition,
+            'condition' => ($validated['condition'] ?? null) ?: $asset->condition,
         ]);
 
         return back()->with('success', 'Asset marked as returned.');

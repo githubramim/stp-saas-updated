@@ -8,6 +8,19 @@
         $currentProjectId = session('current_project_id');
         $currentProject = $userProjects->firstWhere('id', $currentProjectId);
     }
+
+    // Plan-driven sidebar: modules the tenant has not subscribed to are hidden
+    // instead of being shown and then bounced to the billing upgrade page.
+    // Platform operators and legacy tenants with no plan see everything.
+    $planFeature = fn (string $feature): bool => true;
+
+    if (Auth::check() && Auth::user()->institute_id && ! Auth::user()->isSuperAdmin()) {
+        $planFeatures = app(\App\Services\Billing\PlanLimitService::class)
+            ->featureKeys(Auth::user()->institute);
+
+        $planFeature = fn (string $feature): bool => $planFeatures === null
+            || in_array($feature, $planFeatures, true);
+    }
 @endphp
 
 <!-- Sidebar Mobile Backdrop -->
@@ -74,16 +87,20 @@
 
             @if(!$isTrainer)
                 <!-- 1.1 Branches (BRD module #21) -->
-                <a href="{{ route('branches.index') }}" class="sidebar-item {{ request()->routeIs('branches.*') ? 'active' : '' }}">
-                    <i class="bi bi-diagram-2 item-icon text-purple-400"></i>
-                    <span class="item-text">{{ __('Branches') }}</span>
-                </a>
+                @if($planFeature(\App\Models\Plan::FEATURE_BRANCHES))
+                    <a href="{{ route('branches.index') }}" class="sidebar-item {{ request()->routeIs('branches.*') ? 'active' : '' }}">
+                        <i class="bi bi-diagram-2 item-icon text-purple-400"></i>
+                        <span class="item-text">{{ __('Branches') }}</span>
+                    </a>
+                @endif
 
                 <!-- 1.2 HR & Employee Management (BRD module #22) -->
-                <a href="{{ route('hr.dashboard') }}" class="sidebar-item {{ request()->routeIs('hr.*') ? 'active' : '' }}">
-                    <i class="bi bi-person-badge item-icon text-lime-400"></i>
-                    <span class="item-text">{{ __('HR & Employees') }}</span>
-                </a>
+                @if($planFeature(\App\Models\Plan::FEATURE_PAYROLL))
+                    <a href="{{ route('hr.dashboard') }}" class="sidebar-item {{ request()->routeIs('hr.*') ? 'active' : '' }}">
+                        <i class="bi bi-person-badge item-icon text-lime-400"></i>
+                        <span class="item-text">{{ __('HR & Employees') }}</span>
+                    </a>
+                @endif
 
                 <!-- 2. Projects -->
                 <a href="{{ route('projects.index') }}" class="sidebar-item {{ request()->routeIs('projects.*') && !request()->routeIs('projects.dashboard') ? 'active' : '' }}">
@@ -112,29 +129,37 @@
 
             @if(!$isTrainer)
                 <!-- 4.1 Leads & CRM -->
-                <a href="{{ route('crm.dashboard') }}" class="sidebar-item {{ request()->routeIs('crm.*') ? 'active' : '' }}">
-                    <i class="bi bi-funnel item-icon text-orange-400"></i>
-                    <span class="item-text">{{ __('Leads & CRM') }}</span>
-                </a>
+                @if($planFeature(\App\Models\Plan::FEATURE_CRM))
+                    <a href="{{ route('crm.dashboard') }}" class="sidebar-item {{ request()->routeIs('crm.*') ? 'active' : '' }}">
+                        <i class="bi bi-funnel item-icon text-orange-400"></i>
+                        <span class="item-text">{{ __('Leads & CRM') }}</span>
+                    </a>
+                @endif
 
                 <!-- 5. Applications -->
-                <a href="{{ route('admissions.applications') }}" class="sidebar-item {{ request()->routeIs('admissions.applications') ? 'active' : '' }}">
-                    <i class="bi bi-file-earmark-person item-icon text-amber-400"></i>
-                    <span class="item-text">{{ __('Applications') }}</span>
-                </a>
+                @if($planFeature(\App\Models\Plan::FEATURE_ADMISSIONS))
+                    <a href="{{ route('admissions.applications') }}" class="sidebar-item {{ request()->routeIs('admissions.applications') ? 'active' : '' }}">
+                        <i class="bi bi-file-earmark-person item-icon text-amber-400"></i>
+                        <span class="item-text">{{ __('Applications') }}</span>
+                    </a>
+                @endif
             @endif
 
             <!-- 6. Students -->
-            <a href="{{ route('admissions.students') }}" class="sidebar-item {{ request()->routeIs('admissions.students') ? 'active' : '' }}">
-                <i class="bi bi-mortarboard item-icon text-emerald-400"></i>
-                <span class="item-text">{{ $isTrainer ? __('Enrolled Students') : __('Students') }}</span>
-            </a>
+            @if($planFeature(\App\Models\Plan::FEATURE_ADMISSIONS))
+                <a href="{{ route('admissions.students') }}" class="sidebar-item {{ request()->routeIs('admissions.students') ? 'active' : '' }}">
+                    <i class="bi bi-mortarboard item-icon text-emerald-400"></i>
+                    <span class="item-text">{{ $isTrainer ? __('Enrolled Students') : __('Students') }}</span>
+                </a>
+            @endif
 
             <!-- 7. Attendance -->
-            <a href="{{ route('attendance.index') }}" class="sidebar-item {{ request()->routeIs('attendance.*') ? 'active' : '' }}">
-                <i class="bi bi-calendar-check item-icon text-rose-400"></i>
-                <span class="item-text">{{ __('Attendance') }}</span>
-            </a>
+            @if($planFeature(\App\Models\Plan::FEATURE_ATTENDANCE))
+                <a href="{{ route('attendance.index') }}" class="sidebar-item {{ request()->routeIs('attendance.*') ? 'active' : '' }}">
+                    <i class="bi bi-calendar-check item-icon text-rose-400"></i>
+                    <span class="item-text">{{ __('Attendance') }}</span>
+                </a>
+            @endif
 
             <!-- 7.1 Class Routine -->
             <a href="{{ route('schedules.index') }}" class="sidebar-item {{ request()->routeIs('schedules.*') ? 'active' : '' }}">
@@ -143,28 +168,34 @@
             </a>
 
             <!-- 7.2 Exams -->
-            <a href="{{ route('exams.index') }}" class="sidebar-item {{ request()->routeIs('exams.*') ? 'active' : '' }}">
-                <i class="bi bi-file-earmark-check item-icon text-indigo-400"></i>
-                <span class="item-text">{{ __('Exams') }}</span>
-            </a>
+            @if($planFeature(\App\Models\Plan::FEATURE_EXAMS))
+                <a href="{{ route('exams.index') }}" class="sidebar-item {{ request()->routeIs('exams.*') ? 'active' : '' }}">
+                    <i class="bi bi-file-earmark-check item-icon text-indigo-400"></i>
+                    <span class="item-text">{{ __('Exams') }}</span>
+                </a>
 
-            <!-- 7.2.1 Assessment Management -->
-            <a href="{{ route('assessment.dashboard') }}" class="sidebar-item {{ request()->routeIs('assessment.dashboard') ? 'active' : '' }}">
-                <i class="bi bi-clipboard2-pulse item-icon text-fuchsia-400"></i>
-                <span class="item-text">{{ __('Assessments') }}</span>
-            </a>
-            <a href="{{ route('assessment.question-bank.index') }}" class="sidebar-item {{ request()->routeIs('assessment.question-bank.*') ? 'active' : '' }}">
-                <i class="bi bi-collection item-icon text-sky-400"></i>
-                <span class="item-text">{{ __('Question Bank') }}</span>
-            </a>
-            <a href="{{ route('assessment.evaluations.index') }}" class="sidebar-item {{ request()->routeIs('assessment.evaluations.*') ? 'active' : '' }}">
-                <i class="bi bi-pencil-square item-icon text-amber-400"></i>
-                <span class="item-text">{{ __('Pending Evaluations') }}</span>
-            </a>
-            <a href="{{ route('assessment.results') }}" class="sidebar-item {{ request()->routeIs('assessment.results*') ? 'active' : '' }}">
-                <i class="bi bi-bar-chart item-icon text-emerald-400"></i>
-                <span class="item-text">{{ __('Assessment Reports') }}</span>
-            </a>
+                <!-- 7.2.1 Assessment Management -->
+                <a href="{{ route('assessment.dashboard') }}" class="sidebar-item {{ request()->routeIs('assessment.dashboard') ? 'active' : '' }}">
+                    <i class="bi bi-clipboard2-pulse item-icon text-fuchsia-400"></i>
+                    <span class="item-text">{{ __('Assessments') }}</span>
+                </a>
+                @if($planFeature(\App\Models\Plan::FEATURE_QUESTION_BANK))
+                    <a href="{{ route('assessment.question-bank.index') }}" class="sidebar-item {{ request()->routeIs('assessment.question-bank.*') ? 'active' : '' }}">
+                        <i class="bi bi-collection item-icon text-sky-400"></i>
+                        <span class="item-text">{{ __('Question Bank') }}</span>
+                    </a>
+                @endif
+                <a href="{{ route('assessment.evaluations.index') }}" class="sidebar-item {{ request()->routeIs('assessment.evaluations.*') ? 'active' : '' }}">
+                    <i class="bi bi-pencil-square item-icon text-amber-400"></i>
+                    <span class="item-text">{{ __('Pending Evaluations') }}</span>
+                </a>
+                @if($planFeature(\App\Models\Plan::FEATURE_REPORTS))
+                    <a href="{{ route('assessment.results') }}" class="sidebar-item {{ request()->routeIs('assessment.results*') ? 'active' : '' }}">
+                        <i class="bi bi-bar-chart item-icon text-emerald-400"></i>
+                        <span class="item-text">{{ __('Assessment Reports') }}</span>
+                    </a>
+                @endif
+            @endif
 
             <a href="{{ route('certificates.index') }}" class="sidebar-item {{ request()->routeIs('certificates.*') ? 'active' : '' }}">
                 <i class="bi bi-award item-icon text-orange-400"></i>
@@ -179,22 +210,26 @@
 
             @if(!$isTrainer)
                 <!-- 8. Enrollment & Fee Management -->
-                <a href="{{ route('fees.dashboard') }}" class="sidebar-item {{ request()->routeIs('fees.*') ? 'active' : '' }}">
-                    <i class="bi bi-cash-coin item-icon text-amber-400"></i>
-                    <span class="item-text">{{ __('Enrollment & Fees') }}</span>
-                </a>
+                @if($planFeature(\App\Models\Plan::FEATURE_FEES))
+                    <a href="{{ route('fees.dashboard') }}" class="sidebar-item {{ request()->routeIs('fees.*') ? 'active' : '' }}">
+                        <i class="bi bi-cash-coin item-icon text-amber-400"></i>
+                        <span class="item-text">{{ __('Enrollment & Fees') }}</span>
+                    </a>
+                @endif
 
                 <!-- 8.1 Finance -->
-                <a href="{{ route('transactions.index') }}" class="sidebar-item {{ request()->routeIs('transactions.*') ? 'active' : '' }}">
-                    <i class="bi bi-wallet2 item-icon text-emerald-400"></i>
-                    <span class="item-text">{{ __('Finance') }}</span>
-                </a>
+                @if($planFeature(\App\Models\Plan::FEATURE_FINANCE))
+                    <a href="{{ route('transactions.index') }}" class="sidebar-item {{ request()->routeIs('transactions.*') ? 'active' : '' }}">
+                        <i class="bi bi-wallet2 item-icon text-emerald-400"></i>
+                        <span class="item-text">{{ __('Finance') }}</span>
+                    </a>
 
-                <!-- 8.1 Accounts & P&L -->
-                <a href="{{ route('accounts.dashboard') }}" class="sidebar-item {{ request()->routeIs('accounts.*') ? 'active' : '' }}">
-                    <i class="bi bi-bar-chart-line item-icon text-lime-400"></i>
-                    <span class="item-text">{{ __('Accounts & P&L') }}</span>
-                </a>
+                    <!-- 8.1 Accounts & P&L -->
+                    <a href="{{ route('accounts.dashboard') }}" class="sidebar-item {{ request()->routeIs('accounts.*') ? 'active' : '' }}">
+                        <i class="bi bi-bar-chart-line item-icon text-lime-400"></i>
+                        <span class="item-text">{{ __('Accounts & P&L') }}</span>
+                    </a>
+                @endif
             @endif
 
             <!-- 9. Resources -->

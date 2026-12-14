@@ -839,8 +839,8 @@ class AssessmentController extends Controller
         }
 
         if ($type === AssessmentQuestion::TYPE_TRUE_FALSE) {
-            $validated['option_a'] = $validated['option_a'] ?: 'True';
-            $validated['option_b'] = $validated['option_b'] ?: 'False';
+            $validated['option_a'] = ($validated['option_a'] ?? null) ?: 'True';
+            $validated['option_b'] = ($validated['option_b'] ?? null) ?: 'False';
             $validated['option_c'] = null;
             $validated['option_d'] = null;
             $validated['multiple_correct'] = false;

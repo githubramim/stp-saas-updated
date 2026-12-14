@@ -9,8 +9,6 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ChartOfAccount extends Model
 {
-    use BelongsToBranch;
-
     use BelongsToInstitute;
 
     protected $fillable = ['institute_id','branch_id','parent_id','code','name','type','sub_type','normal_balance','is_system','is_active','description'];

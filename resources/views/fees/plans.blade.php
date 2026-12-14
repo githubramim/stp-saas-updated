@@ -58,6 +58,7 @@
                                         <th class="text-end">{{ __('Amount') }}</th>
                                         <th class="text-center">{{ __('Status') }}</th>
                                         <th class="pe-4">{{ __('Created') }}</th>
+                                        <th class="text-end pe-4">{{ __('Actions') }}</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -82,6 +83,28 @@
                                                 <span class="badge {{ $plan->status === 'active' ? 'bg-success' : 'bg-secondary' }}">{{ ucfirst($plan->status) }}</span>
                                             </td>
                                             <td class="pe-4 text-muted">{{ $plan->created_at?->format('d M Y') ?? '—' }}</td>
+                                            <td class="text-end pe-4">
+                                                <div class="d-inline-flex align-items-center gap-2">
+                                                    <button type="button" class="btn btn-sm btn-outline-primary rounded-3"
+                                                            data-bs-toggle="modal" data-bs-target="#editPlanModal"
+                                                            data-plan-action="{{ route('fees.plans.update', $plan) }}"
+                                                            data-plan-name="{{ $plan->name }}"
+                                                            data-plan-code="{{ $plan->code }}"
+                                                            data-plan-course="{{ $plan->course_id }}"
+                                                            data-plan-batch="{{ $plan->batch_id }}"
+                                                            data-plan-duration="{{ $plan->duration_months }}"
+                                                            data-plan-amount="{{ (float) $plan->total_amount }}"
+                                                            data-plan-description="{{ $plan->description }}"
+                                                            data-plan-status="{{ $plan->status }}">
+                                                        <i class="bi bi-pencil-square"></i>
+                                                    </button>
+                                                    <form action="{{ route('fees.plans.destroy', $plan) }}" method="POST" class="m-0" onsubmit="confirmDelete(event)">
+                                                        @csrf
+                                                        @method('DELETE')
+                                                        <button type="submit" class="btn btn-sm btn-outline-danger rounded-3"><i class="bi bi-trash"></i></button>
+                                                    </form>
+                                                </div>
+                                            </td>
                                         </tr>
                                     @endforeach
                                 </tbody>
@@ -176,6 +199,84 @@
         </div>
     </div>
 
+    {{-- Edit Fee Plan Modal --}}
+    <div class="modal fade" id="editPlanModal" tabindex="-1" aria-labelledby="editPlanModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <div class="modal-header bg-dark text-white rounded-top-4">
+                    <h5 class="modal-title fw-bold text-white" id="editPlanModalLabel">
+                        <i class="bi bi-pencil-square text-info"></i> {{ __('Edit Fee Plan') }}
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="{{ __('Close') }}"></button>
+                </div>
+                <form method="POST" id="editPlanForm" action="">
+                    @csrf
+                    @method('PUT')
+                    <div class="modal-body p-4">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label for="edit_fee_plan_name" class="form-label fw-semibold text-slate-700 small">{{ __('Plan Name') }} *</label>
+                                <input id="edit_fee_plan_name" type="text" name="name" class="form-control rounded-3" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="edit_fee_plan_code" class="form-label fw-semibold text-slate-700 small">{{ __('Code') }}</label>
+                                <input id="edit_fee_plan_code" type="text" name="code" class="form-control rounded-3">
+                            </div>
+                            <div class="col-md-6">
+                                <label for="edit_fee_plan_course" class="form-label fw-semibold text-slate-700 small">{{ __('Course') }}</label>
+                                <select id="edit_fee_plan_course" name="course_id" class="form-select rounded-3">
+                                    <option value="">{{ __('General (all students)') }}</option>
+                                    @foreach($courses as $course)
+                                        <option value="{{ $course->id }}">{{ $course->name }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="edit_fee_plan_batch" class="form-label fw-semibold text-slate-700 small">{{ __('Batch') }}</label>
+                                <select id="edit_fee_plan_batch" name="batch_id" class="form-select rounded-3">
+                                    <option value="">{{ __('No specific batch') }}</option>
+                                    @foreach($batches as $batch)
+                                        <option value="{{ $batch->id }}">{{ $batch->name }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="edit_fee_plan_duration" class="form-label fw-semibold text-slate-700 small">{{ __('Duration') }} *</label>
+                                <select id="edit_fee_plan_duration" name="duration_months" class="form-select rounded-3" required>
+                                    <option value="">{{ __('Select duration') }}</option>
+                                    <option value="3">3 {{ __('months') }}</option>
+                                    <option value="6">6 {{ __('months') }}</option>
+                                    <option value="12">12 {{ __('months') }}</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="edit_fee_plan_amount" class="form-label fw-semibold text-slate-700 small">{{ __('Total Amount (৳)') }} *</label>
+                                <input id="edit_fee_plan_amount" type="number" name="total_amount" class="form-control rounded-3" min="0" step="0.01" required>
+                            </div>
+                            <div class="col-12">
+                                <label for="edit_fee_plan_description" class="form-label fw-semibold text-slate-700 small">{{ __('Description') }}</label>
+                                <textarea id="edit_fee_plan_description" name="description" rows="2" class="form-control rounded-3"></textarea>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="edit_fee_plan_status" class="form-label fw-semibold text-slate-700 small">{{ __('Status') }} *</label>
+                                <select id="edit_fee_plan_status" name="status" class="form-select rounded-3" required>
+                                    <option value="active">{{ __('Active') }}</option>
+                                    <option value="inactive">{{ __('Inactive') }}</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer bg-light rounded-bottom-4">
+                        <button type="button" class="btn btn-secondary rounded-3 font-semibold" data-bs-dismiss="modal">{{ __('Cancel') }}</button>
+                        <button type="submit" class="btn btn-primary rounded-3 font-bold px-4">
+                            <i class="bi bi-check-circle-fill me-1"></i> {{ __('Update Plan') }}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
     @push('scripts')
         <script>
             document.addEventListener('DOMContentLoaded', function () {
@@ -183,6 +284,24 @@
                     var modal = document.getElementById('createPlanModal');
                     if (modal && window.bootstrap) bootstrap.Modal.getOrCreateInstance(modal).show();
                 @endif
+
+                var editModal = document.getElementById('editPlanModal');
+                if (editModal) {
+                    editModal.addEventListener('show.bs.modal', function (event) {
+                        var button = event.relatedTarget;
+                        if (!button) return;
+
+                        document.getElementById('editPlanForm').action = button.getAttribute('data-plan-action');
+                        document.getElementById('edit_fee_plan_name').value = button.getAttribute('data-plan-name') || '';
+                        document.getElementById('edit_fee_plan_code').value = button.getAttribute('data-plan-code') || '';
+                        document.getElementById('edit_fee_plan_course').value = button.getAttribute('data-plan-course') || '';
+                        document.getElementById('edit_fee_plan_batch').value = button.getAttribute('data-plan-batch') || '';
+                        document.getElementById('edit_fee_plan_duration').value = button.getAttribute('data-plan-duration') || '';
+                        document.getElementById('edit_fee_plan_amount').value = button.getAttribute('data-plan-amount') || '';
+                        document.getElementById('edit_fee_plan_description').value = button.getAttribute('data-plan-description') || '';
+                        document.getElementById('edit_fee_plan_status').value = button.getAttribute('data-plan-status') || 'active';
+                    });
+                }
             });
         </script>
     @endpush

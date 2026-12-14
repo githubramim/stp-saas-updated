@@ -95,13 +95,15 @@
                                         </li>
                                     @endforeach
                                     <li><hr class="dropdown-divider"></li>
-                                    <li>
-                                        <a class="dropdown-item d-flex align-items-center gap-2 text-sm fw-semibold"
-                                           href="{{ route('branches.index') }}">
-                                            <i class="bi bi-plus-circle text-indigo-500"></i>
-                                            {{ __('Add / Manage Branches') }}
-                                        </a>
-                                    </li>
+                                    @if(\App\Support\PlanAccess::allows(Auth::user(), \App\Models\Plan::FEATURE_BRANCHES))
+                                        <li>
+                                            <a class="dropdown-item d-flex align-items-center gap-2 text-sm fw-semibold"
+                                               href="{{ route('branches.index') }}">
+                                                <i class="bi bi-plus-circle text-indigo-500"></i>
+                                                {{ __('Add / Manage Branches') }}
+                                            </a>
+                                        </li>
+                                    @endif
                                 </ul>
                             </div>
                         @endif
@@ -150,6 +152,16 @@
                 @endif
 
                 <main id="app-main" class="flex-1 px-4 sm:px-0">
+                    @if($errors->any())
+                        <div class="mx-4 mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 sm:mx-6">
+                            <div class="font-bold">{{ __('Please fix the following errors:') }}</div>
+                            <ul class="mt-1 list-inside list-disc">
+                                @foreach($errors->all() as $error)
+                                    <li>{{ $error }}</li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endif
                     @hasSection('content')
                         <div class="py-4">
                             @yield('content')

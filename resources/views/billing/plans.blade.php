@@ -99,15 +99,15 @@
                             @csrf
                             <div class="mb-2 grid grid-cols-2 gap-2">
                                 <label class="cursor-pointer">
-                                    <input type="radio" name="interval" value="month" class="peer sr-only" checked>
+                                    <input type="radio" name="interval" value="month" class="peer sr-only" @checked($plan->billing_interval !== 'year')>
                                     <span class="flex items-center justify-center rounded-xl border border-slate-200 px-2 py-2 text-xs font-semibold text-slate-600 peer-checked:border-indigo-500 peer-checked:bg-indigo-50 peer-checked:text-indigo-700">
                                         {{ __('Monthly') }}
                                     </span>
                                 </label>
                                 <label class="cursor-pointer">
-                                    <input type="radio" name="interval" value="year" class="peer sr-only">
+                                    <input type="radio" name="interval" value="year" class="peer sr-only" @checked($plan->billing_interval === 'year')>
                                     <span class="flex items-center justify-center rounded-xl border border-slate-200 px-2 py-2 text-xs font-semibold text-slate-600 peer-checked:border-indigo-500 peer-checked:bg-indigo-50 peer-checked:text-indigo-700">
-                                        {{ __('Annual') }} · 2 {{ __('months free') }}
+                                        {{ __('Annual') }}@if($plan->billing_interval !== 'year') · 2 {{ __('months free') }}@endif
                                     </span>
                                 </label>
                             </div>

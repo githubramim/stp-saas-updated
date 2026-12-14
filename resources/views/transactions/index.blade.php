@@ -106,6 +106,9 @@
                                             <td class="text-center">
                                                 <div class="d-flex justify-content-center gap-1">
                                                     <a href="{{ route('transactions.show', $t) }}" class="btn btn-sm btn-outline-primary py-0 px-2">View</a>
+                                                    @unless($t->isVoided())
+                                                        <a href="{{ route('transactions.edit', $t) }}" class="btn btn-sm btn-outline-secondary py-0 px-2">{{ __('Edit') }}</a>
+                                                    @endunless
                                                     <form action="{{ route('transactions.destroy', $t) }}" method="POST" class="d-inline" onsubmit="confirmDelete(event)">
                                                         @csrf
                                                         @method('DELETE')

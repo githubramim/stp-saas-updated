@@ -125,17 +125,28 @@ class Plan extends Model
     }
 
     /**
-     * Price for a billing interval. Annual billing is a discounted multiple of
-     * the monthly price rather than a separate plan row.
+     * Price for a billing interval.
+     *
+     * `plans.price` is stored in the plan's own `billing_interval`, so a
+     * yearly-priced plan is not multiplied again when billed yearly. A
+     * monthly-priced plan billed yearly gets the configured annual discount
+     * (10x monthly by default); a yearly-priced plan billed monthly is
+     * pro-rated across twelve months.
      */
     public function priceForInterval(string $interval = 'month'): float
     {
+        $interval = $interval === 'year' ? 'year' : 'month';
+        $configured = $this->billing_interval === 'year' ? 'year' : 'month';
         $price = (float) $this->price;
+
+        if ($interval === $configured) {
+            return round($price, 2);
+        }
 
         if ($interval === 'year') {
             return round($price * (int) config('billing.annual_multiplier', 10), 2);
         }
 
-        return round($price, 2);
+        return round($price / 12, 2);
     }
 }
